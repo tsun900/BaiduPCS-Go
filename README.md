@@ -6,6 +6,8 @@
 
 ## 下载与使用
 
+[![构建状态](https://github.com/tsun900/BaiduPCS-Go/actions/workflows/main.yml/badge.svg?branch=main)](https://github.com/tsun900/BaiduPCS-Go/actions/workflows/main.yml)
+
 [**下载最新版本**](https://github.com/tsun900/BaiduPCS-Go/releases/latest) · [版本记录](https://github.com/tsun900/BaiduPCS-Go/releases) · [命令手册](#命令列表及说明) · [构建记录](https://github.com/tsun900/BaiduPCS-Go/actions/workflows/main.yml)
 
 BaiduPCS-Go 可以在终端里管理百度网盘文件，支持上传、下载、断点续传和分享转存。用默认模式下载大文件时，如果速度持续下降，程序会用后续分片试用备用主机。已下载的数据会保留。
@@ -346,6 +348,8 @@ BaiduPCS-Go d --test --smart-min 6 "/我的资源/示例.zip"
 go test -run '^TestSmart' ./internal/pcsfunctions/pcsdownload
 go build -trimpath -ldflags '-X main.Version=v4.0.2-smart.2 -s -w' -o BaiduPCS-Go .
 ```
+
+[GitHub Actions](https://github.com/tsun900/BaiduPCS-Go/actions/workflows/main.yml) 在推送到 `main`、`smart-download` 或发布标签 `v*-smart.*` 时自动测试和构建，也会检查面向 `main` 的拉取请求。可在构建页面手动选择分支或标签运行。分支构建使用 `dev-<提交号>`，标签构建使用标签版本号。正式版请从 [Releases](https://github.com/tsun900/BaiduPCS-Go/releases) 下载。
 
 在 Linux 上安装 Go、Bash、Python 3 和 GNU coreutils 后，可运行 `scripts/package.sh v4.0.2-smart.2`，在 `dist/` 生成所有平台的 ZIP 和校验文件。发布构建使用 Go 1.27.5。
 
