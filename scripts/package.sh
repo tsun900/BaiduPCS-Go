@@ -24,6 +24,9 @@ for target in "${targets[@]}"; do
     mkdir -p "$dir/debian"
     echo "Building $target ($version)"
     go build -mod=readonly -trimpath -ldflags "-s -w -X main.Version=$version" -o "$dir/$name" .
+    if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+        go version -m "$dir/$name" | grep -F 'vcs.modified=false' >/dev/null
+    fi
     cp LICENSE AUTHORS.md README.md "$dir/"
     cp debian/copyright "$dir/debian/"
     go list -mod=readonly -deps -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}} {{.Module.Version}} {{.Module.Dir}}{{end}}{{end}}' . | sort -u > "$tmp/modules"
