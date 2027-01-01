@@ -1,5 +1,43 @@
 # BaiduPCS-Go 百度网盘客户端(加强版)
 
+## Adaptive download routing (tsun900 fork)
+
+This unofficial branch modifies [qjfoidnh/BaiduPCS-Go v4.0.2](https://github.com/qjfoidnh/BaiduPCS-Go/tree/v4.0.2).
+The original authors' notices, [Apache-2.0 license](LICENSE) and [packaging credits](debian/copyright) are retained.
+The fork adds per-file routing, isolated HTTP client state, command-line options and tests under the same license.
+The upstream documentation follows below.
+
+```sh
+BaiduPCS-Go d "/path/to/file.zip"
+BaiduPCS-Go d --smart-min 6 --test "/path/to/file.zip"
+BaiduPCS-Go d --no-smart "/path/to/file.zip"
+```
+
+- Routing is on by default in `locate` mode. Use `--no-smart` or `--smart=false` to disable it for one command.
+  Existing `--smart` commands still work. `--dindex` selects the starting link. The `pcs` and `stream` modes are unchanged.
+  Downloads with a configured speed cap, no eligible alternate HTTPS hosts or at most 64 MiB remaining do not start trials.
+- After five warm-up samples, each 15-second window is checked for two types of slowdown.
+  The fixed trigger requires the mean and the last three readings to fall below `--smart-min` (default 4 MiB/s).
+  The relative trigger requires the mean and at least 12 readings, including the last three, to fall below half the recent stable speed.
+  Either trigger starts a trial.
+- The reference is the highest stable median from the previous four non-trial windows of this file attempt.
+  A window qualifies when at least 12 readings are within 25% of its median.
+  For example, after a steady 18 MiB/s, a drop to 6 MiB/s can trigger a trial even though it exceeds the fixed threshold.
+- The next normal byte ranges try a different host from the same locate response. Existing requests finish normally.
+  After three warm-up samples, the next eight samples must improve throughput by at least 25% and 256 KiB/s.
+  A severe slowdown can end a trial earlier. There are at most two alternate hosts per file attempt.
+- Only matching HTTP 206 ranges and lengths are accepted from alternate hosts. Invalid responses fall back to the original host for that range.
+  The usual file checks still apply. Concurrent workers can briefly overlap across hosts, so speeds are estimates.
+  The feature does not change account limits, add parallel probes or guarantee a speedup.
+
+Build and test with Go 1.23 or newer from this branch:
+
+```sh
+go test -run '^TestSmart' ./internal/pcsfunctions/pcsdownload
+go build -trimpath -ldflags '-X main.Version=v4.0.2-smart.2 -s -w' -o BaiduPCS-Go .
+```
+
+---
 
 仿 Linux shell 文件处理命令的百度网盘命令行客户端.
 
