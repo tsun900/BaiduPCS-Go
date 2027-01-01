@@ -306,7 +306,7 @@ func (dtu *DownloadTaskUnit) execPanDownload(dlink string, alternatives []string
 		routes := newSmartTransport(base, dlink, alternatives, dtu.FileInfo.Size, dtu.SmartMin)
 		client.Transport = routes
 		defer routes.alternate.CloseIdleConnections()
-		fmt.Printf("[%s] 智能选线: %d 个备用主机，低速阈值 %d MiB/s\n", dtu.taskInfo.Id(), len(alternatives), dtu.SmartMin>>20)
+		fmt.Printf("[%s] 智能选线: %d 个备用主机，阈值 %d MiB/s 或近期稳定速度的 50%%\n", dtu.taskInfo.Id(), len(alternatives), dtu.SmartMin>>20)
 	}
 	err := dtu.download(dlink, &client)
 	if err != nil {

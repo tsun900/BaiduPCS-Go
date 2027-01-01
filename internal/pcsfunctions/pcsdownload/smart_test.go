@@ -35,6 +35,70 @@ func tick(s *smartTransport, n int, speed int64) {
 	}
 }
 
+func TestSmartRelativeDrop(t *testing.T) {
+	s := newSmartTransport(&http.Transport{}, "a", []string{"b", "c"}, 512*mib, 4*mib)
+	tick(s, 5, 99*mib) // warm-up does not set a reference
+	tick(s, 15, 18*mib)
+	tick(s, 14, 6*mib)
+	if s.active != 0 {
+		t.Fatal("switched before a complete observation window")
+	}
+	tick(s, 1, 6*mib)
+	if s.active != 1 || s.baseline != 6*mib {
+		t.Fatalf("expected trial against 6 MiB/s, got route %d with baseline %d", s.active, s.baseline)
+	}
+	s.started = true
+	tick(s, 11, 12*mib)
+	if s.stable != 1 {
+		t.Fatal("a recovery below the historical peak should still be accepted")
+	}
+	tick(s, 15, 12*mib)
+	if s.active != 1 {
+		t.Fatal("unexpected second trial after recovery")
+	}
+}
+
+func TestSmartRelativeGuards(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		history, current []int64 // MiB/s
+	}{
+		{"exactly half", []int64{18}, []int64{9}},
+		{"last second recovered", []int64{18}, []int64{6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 11}},
+		{"only eleven slow samples", []int64{18}, []int64{10, 10, 10, 10, 6}},
+		{"isolated peak", []int64{120, 8}, []int64{6}},
+		{"unstable reference", []int64{1, 1, 1, 1, 18}, []int64{6}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newSmartTransport(&http.Transport{}, "a", []string{"b"}, 512*mib, 4*mib)
+			tick(s, 5, 0)
+			for _, window := range [][]int64{tc.history, tc.current} {
+				for i := 0; i < 15; i++ {
+					tick(s, 1, window[min(i, len(window)-1)]*mib)
+				}
+			}
+			if s.active != 0 {
+				t.Fatal("unexpected relative switch")
+			}
+		})
+	}
+}
+
+func TestSmartReferenceExpires(t *testing.T) {
+	s := newSmartTransport(&http.Transport{}, "a", []string{"b"}, 512*mib, 4*mib)
+	tick(s, 5, 0)
+	tick(s, 15, 18*mib)
+	tick(s, 4*15, 10*mib)
+	tick(s, 15, 6*mib)
+	if s.active != 0 {
+		t.Fatal("a stale 18 MiB/s reference triggered a trial")
+	}
+	tick(s, 15, 4*mib)
+	if s.active != 1 {
+		t.Fatal("missing relative trigger against current 10 MiB/s reference")
+	}
+}
+
 func TestSmartWindows(t *testing.T) {
 	s := newSmartTransport(&http.Transport{}, "a", []string{"b", "c"}, mib*512, mib*4)
 	tick(s, 5, 0)

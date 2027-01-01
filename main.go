@@ -1,4 +1,4 @@
-// Modified by tsun900: add opt-in adaptive download routing (Apache-2.0).
+// Modified by tsun900: enable adaptive locate routing by default (Apache-2.0).
 package main
 
 import (
@@ -1092,12 +1092,13 @@ func main() {
 				if c.Int("dindex") < 0 || c.Int("smart-min") < 1 || c.Int("smart-min") > 1024 {
 					return cli.NewExitError("dindex 必须非负，smart-min 必须为 1–1024 MiB/s", 1)
 				}
-				if c.Bool("smart") && downloadMode != pcsdownload.DownloadModeLocate {
+				smart := c.BoolT("smart") && !c.Bool("no-smart")
+				if c.IsSet("smart") && smart && downloadMode != pcsdownload.DownloadModeLocate {
 					return cli.NewExitError("--smart 仅支持 locate 下载", 1)
 				}
 
 				do := &pcscommand.DownloadOptions{
-					Smart:                c.Bool("smart"),
+					Smart:                smart && downloadMode == pcsdownload.DownloadModeLocate,
 					SmartMin:             int64(c.Int("smart-min")) << 20,
 					IsTest:               c.Bool("test"),
 					IsPrintStatus:        c.Bool("status"),
@@ -1169,14 +1170,18 @@ func main() {
 					Name:  "mtime",
 					Usage: "将本地文件的修改时间设置为服务器上的修改时间",
 				},
-				cli.BoolFlag{
+				cli.BoolTFlag{
 					Name:  "smart",
-					Usage: "持续低速时用后续分片试用备用下载地址，仅限 locate",
+					Usage: "自动试用备用线路，持续低于固定阈值或近期稳定速度的 50% 时触发 (locate 默认开启)",
+				},
+				cli.BoolFlag{
+					Name:  "no-smart",
+					Usage: "本次下载关闭智能换线",
 				},
 				cli.IntFlag{
 					Name:  "smart-min",
 					Value: 4,
-					Usage: "智能选线低速阈值 (MiB/s)，配合 --smart 使用",
+					Usage: "智能换线的固定低速阈值 (MiB/s)",
 				},
 				cli.IntFlag{
 					Name:  "dindex",

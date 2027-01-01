@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -43,7 +44,42 @@ type smartTransport struct {
 	started              bool
 	warmup, ticks        int
 	sum, baseline        int64
-	recent               [3]int64
+	window               [15]int64
+	history              [4]int64
+}
+
+// Only learn from settled routes. A few peak readings or stalls should
+// neither set the reference nor keep an old peak alive indefinitely.
+func (s *smartTransport) recordWindow() {
+	sorted := s.window
+	slices.Sort(sorted[:])
+	median := sorted[len(sorted)/2]
+	steady := 0
+	for _, v := range sorted {
+		if v >= median-median/4 && v <= median+median/4 {
+			steady++
+		}
+	}
+	copy(s.history[1:], s.history[:len(s.history)-1])
+	s.history[0] = 0
+	if steady >= 12 {
+		s.history[0] = median
+	}
+}
+
+func (s *smartTransport) slowWindow(avg, threshold int64, required int) bool {
+	if avg >= threshold {
+		return false
+	}
+	low := 0
+	for i, rate := range s.window {
+		if rate < threshold {
+			low++
+		} else if i >= len(s.window)-3 {
+			return false
+		}
+	}
+	return low >= required
 }
 
 func newSmartTransport(base *http.Transport, primary string, links []string, size, floor int64) *smartTransport {
@@ -85,7 +121,7 @@ func (s *smartTransport) observe(speed, left int64) {
 		s.warmup--
 		return
 	}
-	s.recent[s.ticks%len(s.recent)] = speed
+	s.window[s.ticks] = speed
 	s.sum += speed
 	s.ticks++
 	if s.active != s.stable {
@@ -104,23 +140,26 @@ func (s *smartTransport) observe(speed, left int64) {
 		}
 		return
 	}
-	if s.ticks < 15 {
+	if s.ticks < len(s.window) {
 		return
 	}
 	avg := s.sum / int64(s.ticks)
 	s.sum, s.ticks = 0, 0
-	if avg >= s.floor {
-		return
-	}
-	for _, rate := range s.recent {
-		if rate >= s.floor {
+	// Evaluate against earlier windows before recording this one. Trials
+	// compete with the current slow average, not a historic high.
+	reference := slices.Max(s.history[:])
+	s.recordWindow()
+	reason := "持续低速"
+	if !s.slowWindow(avg, s.floor, 3) {
+		if !s.slowWindow(avg, reference/2, 12) {
 			return
 		}
+		reason = fmt.Sprintf("相对降速 (近期稳定 %.2f MiB/s)", float64(reference)/(1<<20))
 	}
 	s.baseline = avg
 	s.selectRoute(s.next)
 	s.next++
-	fmt.Printf("\n[smart] 持续低速 %.2f MiB/s，下一分片试用线路 %d\n", float64(avg)/(1<<20), s.active)
+	fmt.Printf("\n[smart] %s，均速 %.2f MiB/s，下一分片试用线路 %d\n", reason, float64(avg)/(1<<20), s.active)
 }
 
 func (s *smartTransport) RoundTrip(req *http.Request) (*http.Response, error) {
