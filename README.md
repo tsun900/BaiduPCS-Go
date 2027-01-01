@@ -20,7 +20,20 @@ BaiduPCS-Go 可以在终端里管理百度网盘文件，支持上传、下载�
 | Linux / WSL | 常见 64 位电脑选 `linux-amd64`，另有 `linux-arm64`、`linux-arm`（ARMv7）和 `linux-386` |
 | macOS | Apple 芯片选 `darwin-arm64`，Intel 芯片选 `darwin-amd64` |
 
-发布页的 `SHA256SUMS` 列出了各 ZIP 的 SHA-256 摘要。可用 `sha256sum`、`shasum -a 256` 或 PowerShell 的 `Get-FileHash` 核对所下载的文件。
+<details>
+<summary>如何验证下载包</summary>
+
+从同一发布页下载 ZIP 和 `SHA256SUMS`，在下载目录执行对应命令。以下以 v4.0.2-smart.2 为例，其他版本或架构请替换文件名。
+
+| 系统 | 计算 SHA-256 |
+| --- | --- |
+| Windows PowerShell | `Get-FileHash .\BaiduPCS-Go-v4.0.2-smart.2-windows-amd64.zip -Algorithm SHA256` |
+| Linux / WSL | `sha256sum BaiduPCS-Go-v4.0.2-smart.2-linux-amd64.zip` |
+| macOS | `shasum -a 256 BaiduPCS-Go-v4.0.2-smart.2-darwin-arm64.zip` |
+
+对照 `SHA256SUMS` 中相同文件名那一行。摘要应完全一致，字母大小写不影响结果。
+
+</details>
 
 以下示例假设程序已加入 PATH。直接在解压目录运行时，Linux 和 macOS 使用 `./BaiduPCS-Go`，Windows PowerShell 使用 `.\BaiduPCS-Go.exe`。首次使用请先[登录百度帐号](#登录百度帐号)。
 
