@@ -1,4 +1,4 @@
-// Modified by tsun900: enable adaptive locate routing by default (Apache-2.0).
+// Modified by tsun900: enable adaptive locate routing by default and credit the original author (Apache-2.0).
 package main
 
 import (
@@ -97,7 +97,7 @@ func main() {
 	app := cli.NewApp()
 	app.Name = "BaiduPCS-Go"
 	app.Version = Version
-	app.Author = "qjfoidnh/BaiduPCS-Go: https://github.com/qjfoidnh/BaiduPCS-Go"
+	app.Author = "iikira (original author), qjfoidnh (upstream), tsun900 (adaptive routing fork)"
 	app.Copyright = "(c) 2016-2020 iikira."
 	app.Usage = "百度网盘客户端 for " + runtime.GOOS + "/" + runtime.GOARCH
 	app.Description = `BaiduPCS-Go 使用Go语言编写的百度网盘命令行客户端, 为操作百度网盘, 提供实用功能.
@@ -108,13 +108,9 @@ func main() {
 		下载网盘内文件, 支持网盘内目录 (文件夹) 下载, 支持多个文件或目录下载, 支持断点续传和高并发高速下载.
 
 	---------------------------------------------------
-	前往 https://github.com/qjfoidnh/BaiduPCS-Go 以获取更多帮助信息!
-	前往 https://github.com/qjfoidnh/BaiduPCS-Go/releases 以获取程序更新信息!
-	---------------------------------------------------
-
-	交流反馈:
-		提交Issue: https://github.com/qjfoidnh/BaiduPCS-Go/issues
-		邮箱: qjfoidnh@126.com`
+	原作者: iikira
+	上游项目: https://github.com/qjfoidnh/BaiduPCS-Go
+	智能换线版: https://github.com/tsun900/BaiduPCS-Go/releases/latest`
 
 	app.Flags = []cli.Flag{
 		cli.BoolFlag{

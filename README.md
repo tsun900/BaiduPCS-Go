@@ -1,56 +1,58 @@
-# BaiduPCS-Go 百度网盘客户端(加强版)
+# BaiduPCS-Go 智能换线版
 
-## Adaptive download routing (tsun900 fork)
+**BaiduPCS-Go 原作者是 [iikira](https://github.com/iikira)。** 原版的开发灵感来自 [GangZhuo/BaiduPCS](https://github.com/GangZhuo/BaiduPCS)。[qjfoidnh](https://github.com/qjfoidnh/BaiduPCS-Go) 在 iikira 的 v3.6.2 基础上继续维护，加入了分享转存等功能。[tsun900](https://github.com/tsun900/BaiduPCS-Go) 在该上游项目的基础上维护这个独立分支，主要新增下载线路自动切换。
 
-This unofficial branch modifies [qjfoidnh/BaiduPCS-Go v4.0.2](https://github.com/qjfoidnh/BaiduPCS-Go/tree/v4.0.2).
-The original authors' notices, [Apache-2.0 license](LICENSE) and [packaging credits](debian/copyright) are retained.
-The fork adds per-file routing, isolated HTTP client state, command-line options and tests under the same license.
-The upstream documentation follows below.
+本分支沿用 [Apache License 2.0](LICENSE)，保留原作者版权信息和[上游署名](debian/copyright)。详见[项目沿革](AUTHORS.md)。
 
-```sh
-BaiduPCS-Go d "/path/to/file.zip"
-BaiduPCS-Go d --smart-min 6 --test "/path/to/file.zip"
-BaiduPCS-Go d --no-smart "/path/to/file.zip"
-```
+## 下载与使用
 
-- Routing is on by default in `locate` mode. Use `--no-smart` or `--smart=false` to disable it for one command.
-  Existing `--smart` commands still work. `--dindex` selects the starting link. The `pcs` and `stream` modes are unchanged.
-  Downloads with a configured speed cap, no eligible alternate HTTPS hosts or at most 64 MiB remaining do not start trials.
-- After five warm-up samples, each 15-second window is checked for two types of slowdown.
-  The fixed trigger requires the mean and the last three readings to fall below `--smart-min` (default 4 MiB/s).
-  The relative trigger requires the mean and at least 12 readings, including the last three, to fall below half the recent stable speed.
-  Either trigger starts a trial.
-- The reference is the highest stable median from the previous four non-trial windows of this file attempt.
-  A window qualifies when at least 12 readings are within 25% of its median.
-  For example, after a steady 18 MiB/s, a drop to 6 MiB/s can trigger a trial even though it exceeds the fixed threshold.
-- The next normal byte ranges try a different host from the same locate response. Existing requests finish normally.
-  After three warm-up samples, the next eight samples must improve throughput by at least 25% and 256 KiB/s.
-  A severe slowdown can end a trial earlier. There are at most two alternate hosts per file attempt.
-- Only matching HTTP 206 ranges and lengths are accepted from alternate hosts. Invalid responses fall back to the original host for that range.
-  The usual file checks still apply. Concurrent workers can briefly overlap across hosts, so speeds are estimates.
-  The feature does not change account limits, add parallel probes or guarantee a speedup.
+[**下载最新版本**](https://github.com/tsun900/BaiduPCS-Go/releases/latest) · [版本记录](https://github.com/tsun900/BaiduPCS-Go/releases) · [命令手册](#命令列表及说明) · [构建记录](https://github.com/tsun900/BaiduPCS-Go/actions/workflows/main.yml)
 
-Build and test with Go 1.23 or newer from this branch:
+BaiduPCS-Go 可以在终端里管理百度网盘文件，支持上传、下载、断点续传和分享转存。用默认模式下载大文件时，如果速度持续下降，程序会用后续分片试用备用主机。已下载的数据会保留。
+
+在发布页按下表选择 ZIP 文件，解压后在终端运行。包名中的 `amd64` 适用于 Intel 和 AMD 的 64 位 x86 处理器。
+
+| 系统 | 选择包名末尾 |
+| --- | --- |
+| Windows | 常见 64 位电脑选 `windows-amd64`，ARM 设备选 `windows-arm64`，32 位选 `windows-386` |
+| Linux / WSL | 常见 64 位电脑选 `linux-amd64`，另有 `linux-arm64`、`linux-arm`（ARMv7）和 `linux-386` |
+| macOS | Apple 芯片选 `darwin-arm64`，Intel 芯片选 `darwin-amd64` |
+
+发布页的 `SHA256SUMS` 列出了各 ZIP 的 SHA-256 摘要。可用 `sha256sum`、`shasum -a 256` 或 PowerShell 的 `Get-FileHash` 核对所下载的文件。
+
+以下示例假设程序已加入 PATH。直接在解压目录运行时，Linux 和 macOS 使用 `./BaiduPCS-Go`，Windows PowerShell 使用 `.\BaiduPCS-Go.exe`。首次使用请先[登录百度帐号](#登录百度帐号)。
 
 ```sh
-go test -run '^TestSmart' ./internal/pcsfunctions/pcsdownload
-go build -trimpath -ldflags '-X main.Version=v4.0.2-smart.2 -s -w' -o BaiduPCS-Go .
+BaiduPCS-Go --version
+BaiduPCS-Go ls /
+BaiduPCS-Go d "/我的资源/示例.zip"
+BaiduPCS-Go d --no-smart "/我的资源/示例.zip"
+BaiduPCS-Go d --test --smart-min 6 "/我的资源/示例.zip"
 ```
 
----
+最后一条命令会实际传输数据，但不会保存文件。请勿在反馈中公开登录凭据或完整下载链接。
 
-仿 Linux shell 文件处理命令的百度网盘命令行客户端.
+## 智能换线如何工作
 
-iikira/BaiduPCS-Go was largely inspired by [GangZhuo/BaiduPCS](https://github.com/GangZhuo/BaiduPCS) and this project was largely based on iikira/BaiduPCS-Go
+默认的 `locate` 模式已开启智能换线。保留原有的 `--smart` 参数，单次关闭可用 `--no-smart` 或 `--smart=false`。用 `--dindex` 可指定起始链接。若需始终使用该链接，请同时加 `--no-smart`。
 
-## 注意
+程序先预热 5 秒，再按 15 秒一组观察每个文件的下载速度。满足以下任一条件就会从下一个分片开始试用备用主机。
 
-此版本基于iikira原版BaiduPCS-Go v3.6.2继续开发, 并添加了转存功能.
+- **绝对低速**。窗口均速和最后 3 秒的每秒速度均低于 4 MiB/s。可用 `--smart-min` 调整固定阈值。
+- **相对降速**。窗口均速和至少 12 个读数（包括最后 3 秒）均低于近期稳定速度的一半。例如，从稳定的 18 MiB/s 降到 6 MiB/s，即使仍超过固定阈值，也能触发试用。
 
-本软件不提供超出官方客户端的下载提速, 普通用户和SVIP的配置建议参见 [显示和修改程序配置项](#显示和修改程序配置项)
+每次下载尝试只参考同一文件之前 4 个非试用窗口。窗口内至少 12 个读数在中位数上下 25% 以内才算稳定，程序取其中最高的稳定中位数作为参考。
+
+备用线路预热 3 秒后观察 8 秒，平均速度比切换前至少高 25% 且至少增加 256 KiB/s 才会保留。严重降速可提前回退。备用主机必须返回与请求范围、长度和文件大小相符的 HTTP 206 响应，否则程序会向原主机重新请求该分片。正在传输的分片会继续完成，多线程时两条线路可能短暂重叠。
+
+每个文件每次下载尝试最多试用两个备用主机。剩余不超过 64 MiB、配置了下载限速、没有合适的备用 HTTPS 主机或使用 `pcs` / `stream` 模式时，不会发起试用。实际速度取决于网络和服务端，本功能不改变账号权益。并发设置参见[配置说明](#显示和修改程序配置项)。
+
 
 <!-- toc -->
 ## 目录
+
+- [下载与使用](#下载与使用)
+- [智能换线如何工作](#智能换线如何工作)
 
 - [特色](#特色)
 - [版本更新](#版本更新)
@@ -132,6 +134,14 @@ iikira/BaiduPCS-Go was largely inspired by [GangZhuo/BaiduPCS](https://github.co
 
 [离线下载](#离线下载), 支持http/https/ftp/电驴/磁力链协议.
 # 版本更新
+
+**v4.0.2-smart.2 · tsun900 分支**
+
+- 默认开启智能换线，支持相对降速和绝对低速两种触发条件。
+- 合入上游 v4.0.2 之后的上传断点续传和失效软链接修复。
+- 提供 Linux、Windows 和 macOS 压缩包、校验和及许可文件。
+
+以下为 qjfoidnh 上游版本记录。
 
 **2026.08.21** v4.0.2
 - 修复转存误报STOKEN缺失
@@ -329,6 +339,16 @@ iikira/BaiduPCS-Go was largely inspired by [GangZhuo/BaiduPCS](https://github.co
 
 
 # 编译/交叉编译 说明
+
+本分支使用 Go 1.23 或更新版本。可在仓库根目录测试并编译当前系统的程序。
+
+```sh
+go test -run '^TestSmart' ./internal/pcsfunctions/pcsdownload
+go build -trimpath -ldflags '-X main.Version=v4.0.2-smart.2 -s -w' -o BaiduPCS-Go .
+```
+
+在 Linux 上安装 Go、Bash、Python 3 和 GNU coreutils 后，可运行 `scripts/package.sh v4.0.2-smart.2`，在 `dist/` 生成所有平台的 ZIP 和校验文件。发布构建使用 Go 1.27.5。
+
 设置好 GOOS 和 GOARCH 环境变量,
 
 运行 go tool dist list 查看所有支持的 GOOS/GOARCH
@@ -347,7 +367,7 @@ go build
 
 # 下载/运行 说明
 
-Go语言程序, 常用几种平台的已编译程序可直接在[蓝奏云](https://wws.lanzoui.com/b01berebe)下载使用. 密码:4pix
+请从[本分支的 GitHub Releases](https://github.com/tsun900/BaiduPCS-Go/releases/latest) 下载，平台选择见[下载与使用](#下载与使用)。
 
 如果程序运行时输出乱码, 请检查下终端的编码方式是否为 `UTF-8`.
 
@@ -399,6 +419,9 @@ cli交互模式下, 光标所在行的前缀应为 `BaiduPCS-Go >`, 如果登录
 cli交互模式已支持按tab键自动补全命令和路径.
 
 ## 检测程序更新
+
+下方的上游命令会检查 qjfoidnh 的版本。要继续使用智能换线版，请从[本分支发布页](https://github.com/tsun900/BaiduPCS-Go/releases/latest)下载更新。
+
 ```
 BaiduPCS-Go update
 ```
@@ -609,6 +632,9 @@ BaiduPCS-Go d <网盘文件或目录的路径1> <文件或目录2> <文件或目
 
 ### 可选参数
 ```
+  --no-smart      本次下载关闭智能换线，默认 locate 模式开启
+  --smart-min     设置固定低速阈值（MiB/s，默认 4）
+  --dindex        指定起始下载链接序号（从 0 开始）
   --test          测试下载, 此操作不会保存文件到本地
   --ow            overwrite, 覆盖已存在的文件
   --status        输出所有线程的工作状态
@@ -1133,4 +1159,4 @@ cli交互模式下, 运行命令 `config reset`
 
 # 交流反馈
 
-提交Issue: [Issues](https://github.com/qjfoidnh/BaiduPCS-Go/issues)
+本分支维护者为 [tsun900](https://github.com/tsun900/BaiduPCS-Go)。原作者及上游项目见[项目沿革](AUTHORS.md)。
