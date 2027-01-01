@@ -1,3 +1,4 @@
+// Modified by tsun900: add opt-in adaptive download routing (Apache-2.0).
 package main
 
 import (
@@ -1088,7 +1089,16 @@ func main() {
 					return nil
 				}
 
+				if c.Int("dindex") < 0 || c.Int("smart-min") < 1 || c.Int("smart-min") > 1024 {
+					return cli.NewExitError("dindex 必须非负，smart-min 必须为 1–1024 MiB/s", 1)
+				}
+				if c.Bool("smart") && downloadMode != pcsdownload.DownloadModeLocate {
+					return cli.NewExitError("--smart 仅支持 locate 下载", 1)
+				}
+
 				do := &pcscommand.DownloadOptions{
+					Smart:                c.Bool("smart"),
+					SmartMin:             int64(c.Int("smart-min")) << 20,
 					IsTest:               c.Bool("test"),
 					IsPrintStatus:        c.Bool("status"),
 					IsExecutedPermission: c.Bool("x"),
@@ -1158,6 +1168,15 @@ func main() {
 				cli.BoolFlag{
 					Name:  "mtime",
 					Usage: "将本地文件的修改时间设置为服务器上的修改时间",
+				},
+				cli.BoolFlag{
+					Name:  "smart",
+					Usage: "持续低速时用后续分片试用备用下载地址，仅限 locate",
+				},
+				cli.IntFlag{
+					Name:  "smart-min",
+					Value: 4,
+					Usage: "智能选线低速阈值 (MiB/s)，配合 --smart 使用",
 				},
 				cli.IntFlag{
 					Name:  "dindex",

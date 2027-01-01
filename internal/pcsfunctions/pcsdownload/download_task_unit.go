@@ -1,3 +1,4 @@
+// Modified by tsun900: isolate per-file clients and adapt locate ranges (Apache-2.0).
 package pcsdownload
 
 import (
@@ -21,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -45,6 +47,8 @@ type (
 		IsExecutedPermission bool // 下载成功后是否加上执行权限
 		IsOverwrite          bool // 是否覆盖已存在的文件
 		NoCheck              bool // 不校验文件
+		Smart                bool
+		SmartMin             int64
 		DlinkPrefer          int  // 使用所有备选下载链接中的第几个链接
 		ModifyMTime          bool // 下载的文件mtime修改为与网盘一致
 
@@ -80,11 +84,6 @@ const (
 	DownloadModeLocate DownloadMode = iota
 	DownloadModePCS
 	DownloadModeStreaming
-)
-
-var (
-    panClient     *requester.HTTPClient
-    panClientOnce sync.Once
 )
 
 func (dtu *DownloadTaskUnit) SetTaskInfo(info *taskframework.TaskInfo) {
@@ -162,7 +161,7 @@ func (dtu *DownloadTaskUnit) download(downloadURL string, client *requester.HTTP
 	}
 
 	// 这里用共享变量的方式
-	isComplete := false
+	var isComplete atomic.Bool
 	der.OnDownloadStatusEvent(func(status transfer.DownloadStatuser, workersCallback func(downloader.RangeWorkerFunc)) {
 		// 这里可能会下载结束了, 还会输出内容
 		builder := &strings.Builder{}
@@ -199,7 +198,10 @@ func (dtu *DownloadTaskUnit) download(downloadURL string, client *requester.HTTP
 			status.TimeElapsed()/1e7*1e7, leftStr,
 		)
 
-		if !isComplete {
+		if !isComplete.Load() {
+			if routes, ok := client.Transport.(*smartTransport); ok {
+				routes.observe(status.SpeedsPerSecond(), status.TotalSize()-status.Downloaded())
+			}
 			// 如果未完成下载, 就输出
 			fmt.Print(builder.String())
 		}
@@ -212,7 +214,7 @@ func (dtu *DownloadTaskUnit) download(downloadURL string, client *requester.HTTP
 	})
 
 	err = der.Execute()
-	isComplete = true
+	isComplete.Store(true)
 	fmt.Print("\n")
 
 	if err != nil {
@@ -246,25 +248,23 @@ func (dtu *DownloadTaskUnit) download(downloadURL string, client *requester.HTTP
 	return nil
 }
 
-// panHTTPClient 获取包含特定User-Agent的HTTPClient
-func (dtu *DownloadTaskUnit) panHTTPClient() *requester.HTTPClient {
-    panClientOnce.Do(func() {
-        panClient = pcsconfig.Config.PanHTTPClient()
-        panClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-            // 去掉 Referer
-            if !pcsconfig.Config.EnableHTTPS {
-                req.Header.Del("Referer")
-            }
-            if len(via) >= 10 {
-                return errors.New("stopped after 10 redirects")
-            }
-            return nil
-        }
-        panClient.SetTimeout(6 * time.Minute)
-        panClient.SetKeepAlive(true)
-    })
-    return panClient
-}
+// Share the connection pool, but keep the cookie jar, timeout and route
+// selection local to each file. The template itself never issues requests.
+var panClientTemplate = sync.OnceValue(func() *requester.HTTPClient {
+	client := pcsconfig.Config.PanHTTPClient()
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if !pcsconfig.Config.EnableHTTPS {
+			req.Header.Del("Referer")
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	client.SetTimeout(6 * time.Minute)
+	client.SetKeepAlive(true)
+	return client
+})
 
 func (dtu *DownloadTaskUnit) handleError(result *taskframework.TaskUnitRunResult) {
 	switch value := result.Err.(type) {
@@ -294,15 +294,21 @@ func (dtu *DownloadTaskUnit) handleError(result *taskframework.TaskUnitRunResult
 	}
 }
 
-func (dtu *DownloadTaskUnit) execPanDownload(dlink string, result *taskframework.TaskUnitRunResult, okPtr *bool) {
+func (dtu *DownloadTaskUnit) execPanDownload(dlink string, alternatives []string, result *taskframework.TaskUnitRunResult, okPtr *bool) {
 	dtu.verboseInfof("[%s] 获取到下载链接: %s\n", dtu.taskInfo.Id(), dlink)
 
-	client := dtu.panHTTPClient()
+	client := *panClientTemplate()
 	activePCS := pcsconfig.Config.ActiveUserBaiduPCS()
 	cookieJar := activePCS.GetClient().Jar
 	newCookieJar, _ := CloneJarWithDomain(cookieJar, dlink)
 	client.SetCookiejar(newCookieJar)
-	err := dtu.download(dlink, client)
+	if base, ok := client.Transport.(*http.Transport); ok && len(alternatives) > 0 {
+		routes := newSmartTransport(base, dlink, alternatives, dtu.FileInfo.Size, dtu.SmartMin)
+		client.Transport = routes
+		defer routes.alternate.CloseIdleConnections()
+		fmt.Printf("[%s] 智能选线: %d 个备用主机，低速阈值 %d MiB/s\n", dtu.taskInfo.Id(), len(alternatives), dtu.SmartMin>>20)
+	}
+	err := dtu.download(dlink, &client)
 	if err != nil {
 		result.ResultMessage = StrDownloadFailed
 		result.Err = err
@@ -323,7 +329,7 @@ func (dtu *DownloadTaskUnit) locateDownload(result *taskframework.TaskUnitRunRes
 
 	// 更新链接的协议
 	// 跳过nb.cache这种还没有证书的
-	if len(rawDlinks) < dtu.DlinkPrefer+1 {
+	if dtu.DlinkPrefer >= len(rawDlinks) {
 		dtu.DlinkPrefer = len(rawDlinks) - 1
 	}
 	raw_dlink := rawDlinks[dtu.DlinkPrefer]
@@ -333,7 +339,11 @@ func (dtu *DownloadTaskUnit) locateDownload(result *taskframework.TaskUnitRunRes
 	FixHTTPLinkURL(raw_dlink)
 	dlink := raw_dlink.String()
 
-	dtu.execPanDownload(dlink, result, &ok)
+	var alternatives []string
+	if dtu.Smart && dtu.FileInfo.Size > 64<<20 && dtu.Cfg.MaxRate == 0 {
+		alternatives = alternateLinks(raw_dlink, rawDlinks)
+	}
+	dtu.execPanDownload(dlink, alternatives, result, &ok)
 	return
 }
 
