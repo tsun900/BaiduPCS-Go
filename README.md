@@ -1,16 +1,48 @@
 # BaiduPCS-Go 智能换线版
 
-**BaiduPCS-Go 原作者是 [iikira](https://github.com/iikira)。** 原版的开发灵感来自 [GangZhuo/BaiduPCS](https://github.com/GangZhuo/BaiduPCS)。[qjfoidnh](https://github.com/qjfoidnh/BaiduPCS-Go) 在 iikira 的 v3.6.2 基础上继续维护，加入了分享转存等功能。[tsun900](https://github.com/tsun900/BaiduPCS-Go) 在该上游项目的基础上维护这个独立分支，主要新增下载线路自动切换。
+**BaiduPCS-Go 原作者是 [iikira](https://github.com/iikira)。** 原版的开发灵感来自 [GangZhuo/BaiduPCS](https://github.com/GangZhuo/BaiduPCS)。[qjfoidnh](https://github.com/qjfoidnh/BaiduPCS-Go) 在 iikira 的 v3.6.2 基础上继续维护，加入了分享转存等功能。[tsun900](https://github.com/tsun900/BaiduPCS-Go) 维护这个独立分支，加入了智能换线，并持续优化文件校验、上传选线和并行下载。
 
 本分支沿用 [Apache License 2.0](LICENSE)，保留原作者版权信息和[上游署名](debian/copyright)。详见[项目沿革](AUTHORS.md)。
 
-## 下载与使用
-
 [![构建状态](https://github.com/tsun900/BaiduPCS-Go/actions/workflows/main.yml/badge.svg?branch=main)](https://github.com/tsun900/BaiduPCS-Go/actions/workflows/main.yml)
 
-[**下载最新版本**](https://github.com/tsun900/BaiduPCS-Go/releases/latest) · [版本记录](https://github.com/tsun900/BaiduPCS-Go/releases) · [命令手册](#命令列表及说明) · [构建记录](https://github.com/tsun900/BaiduPCS-Go/actions/workflows/main.yml)
+[**下载最新版本**](https://github.com/tsun900/BaiduPCS-Go/releases/latest) · [安装说明](#下载与使用) · [优化实测](#多轮优化实测) · [版本记录](#版本更新) · [命令手册](#命令列表及说明) · [构建记录](https://github.com/tsun900/BaiduPCS-Go/actions/workflows/main.yml)
 
 BaiduPCS-Go 可以在终端里管理百度网盘文件，支持上传、下载、断点续传和分享转存。用默认模式下载大文件时，如果速度持续下降，程序会用后续分片试用备用主机。已下载的数据会保留。
+
+## 多轮优化实测
+
+从 `smart.3` 到 `smart.6`，我们先优化了命令启动和批量校验，再改进大文件传输。上传恰好分成 256 片的文件时，客户端不再为最后一片单独换线。下载大文件时，各线程能根据线路速度调整分片大小，减少往返请求。
+
+| 测试场景 | 优化前 | 优化后 |
+| --- | ---: | ---: |
+| 运行 `help`（本地重构前后） | 6.19 ms | 3.67 ms |
+| 用 `sumfile` 校验 64 个 4 KiB 文件（本地重构前后） | 21.96 ms | 6.56 ms |
+| 4 线程上传 1 GiB（smart.4 → smart.5） | 121.245 秒 | 94.886 秒、88.838 秒 |
+| 8 线程下载 1 GiB 的分段请求数（smart.5 → smart.6） | 257 次 | 152 次 |
+| 16 线程下载 1 GiB 的分段请求数（smart.5 → smart.6） | 259 次 | 173 次 |
+
+本地数据取自同一台 Linux 主机上每版 31 次独立运行的中位数。批量校验耗时减少 **70.1%**，峰值常驻内存的中位数降低 **27.9%**。详见[三轮重构报告与原始数据](docs/performance/README.md)。
+
+**大文件怎么选线程数？** 在本次 `smart.6` 测试中，8 线程和 16 线程上传 1 GiB 只差 0.15 秒，8 线程占用的内存更少。下载时，16 线程的平均速度约为 8 线程的 **2.14 倍**。这是同一版本下调整并发数的结果，实际速度取决于账号、带宽和服务端负载。
+
+<details>
+<summary>查看 1 GiB 真实网盘测试结果和测试条件</summary>
+
+| 版本 | 并发线程数 | 上传速度 | 下载速度 |
+| --- | ---: | ---: | ---: |
+| smart.5 | 8 | 18.78 MiB/s | 7.66 MiB/s |
+| smart.5 | 16 | 17.35 MiB/s | 17.54 MiB/s |
+| smart.6 | 8 | 17.50 MiB/s | 7.97 MiB/s |
+| smart.6 | 16 | 17.54 MiB/s | 17.09 MiB/s |
+
+两版在同一台机器、同一账号下测试，每个版本和线程数组合各用一个全新的 1 GiB 随机文件。四次上传均实际发送了 256 个分片，下载后逐一核对 SHA-256，全部与源文件一致。平均速度按文件大小除以命令总耗时计算。
+
+4 线程上传数据来自另一轮测试，`smart.4` 测了 1 次，`smart.5` 测了 2 次。各轮网络状况不同。对比 `smart.5` 和 `smart.6`，新版在两种并发设置下都减少了下载请求数，公网传输速度未见稳定提升。
+
+</details>
+
+## 下载与使用
 
 在发布页按下表选择 ZIP 文件，解压后在终端运行。包名中的 `amd64` 适用于 Intel 和 AMD 的 64 位 x86 处理器。
 
@@ -23,13 +55,13 @@ BaiduPCS-Go 可以在终端里管理百度网盘文件，支持上传、下载�
 <details>
 <summary>如何验证下载包</summary>
 
-从同一发布页下载 ZIP 和 `SHA256SUMS`，在下载目录执行对应命令。以下以 v4.0.2-smart.2 为例，其他版本或架构请替换文件名。
+从同一发布页下载 ZIP 和 `SHA256SUMS`，在下载目录执行对应命令。以下以 v4.0.2-smart.6 为例，其他版本或架构请替换文件名。
 
 | 系统 | 计算 SHA-256 |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash .\BaiduPCS-Go-v4.0.2-smart.2-windows-amd64.zip -Algorithm SHA256` |
-| Linux / WSL | `sha256sum BaiduPCS-Go-v4.0.2-smart.2-linux-amd64.zip` |
-| macOS | `shasum -a 256 BaiduPCS-Go-v4.0.2-smart.2-darwin-arm64.zip` |
+| Windows PowerShell | `Get-FileHash .\BaiduPCS-Go-v4.0.2-smart.6-windows-amd64.zip -Algorithm SHA256` |
+| Linux / WSL | `sha256sum BaiduPCS-Go-v4.0.2-smart.6-linux-amd64.zip` |
+| macOS | `shasum -a 256 BaiduPCS-Go-v4.0.2-smart.6-darwin-arm64.zip` |
 
 对照 `SHA256SUMS` 中相同文件名那一行。摘要应完全一致，字母大小写不影响结果。
 
@@ -46,6 +78,13 @@ BaiduPCS-Go d --test --smart-min 6 "/我的资源/示例.zip"
 ```
 
 最后一条命令会实际传输数据，但不会保存文件。请勿在反馈中公开登录凭据或完整下载链接。
+
+要测试单个大文件的并发速度，可用 `-p` 只调整本次任务的线程数。以下示例沿用实测参数，不会修改默认配置。
+
+```sh
+BaiduPCS-Go upload -p 8 "示例.zip" "/我的资源"
+BaiduPCS-Go download -p 16 "/我的资源/示例.zip"
+```
 
 ## 智能换线如何工作
 
@@ -66,6 +105,7 @@ BaiduPCS-Go d --test --smart-min 6 "/我的资源/示例.zip"
 <!-- toc -->
 ## 目录
 
+- [多轮优化实测](#多轮优化实测)
 - [下载与使用](#下载与使用)
 - [智能换线如何工作](#智能换线如何工作)
 
@@ -148,15 +188,20 @@ BaiduPCS-Go d --test --smart-min 6 "/我的资源/示例.zip"
 [转存](#转存文件目录)其他用户分享的文件, 支持带密码的分享链接;
 
 [离线下载](#离线下载), 支持http/https/ftp/电驴/磁力链协议.
+
 # 版本更新
 
-**v4.0.2-smart.2 · tsun900 分支**
+## tsun900 分支
 
-- 默认开启智能换线，支持相对降速和绝对低速两种触发条件。
-- 合入上游 v4.0.2 之后的上传断点续传和失效软链接修复。
-- 提供 Linux、Windows 和 macOS 压缩包、校验和及许可文件。
+| 版本 | 主要改进 |
+| --- | --- |
+| [v4.0.2-smart.6](https://github.com/tsun900/BaiduPCS-Go/releases/tag/v4.0.2-smart.6) | 多线程下载大文件时可直接使用首个 4 MiB 分片，线路较快时可增至 8 MiB。上传新文件时可同时查询账号信息和计算校验值，指定 `--policy skip` 时先检查重名。 |
+| [v4.0.2-smart.5](https://github.com/tsun900/BaiduPCS-Go/releases/tag/v4.0.2-smart.5) | 上传每 256 片为一组，定期换线推迟到下一组的首片。单线程下载大文件时，分片可在 4、8、16 MiB 之间调整。 |
+| [v4.0.2-smart.4](https://github.com/tsun900/BaiduPCS-Go/releases/tag/v4.0.2-smart.4) | 修复漏选可用上传主机的问题，网络错误或 HTTP 5xx 后可换线重试。单线程下载复用首个请求的数据。 |
+| [v4.0.2-smart.3](https://github.com/tsun900/BaiduPCS-Go/releases/tag/v4.0.2-smart.3) | 重构命令入口和传输流程，按需分配上传缓冲区，减少校验时的重复读取和下载完成后的等待。 |
+| [v4.0.2-smart.2](https://github.com/tsun900/BaiduPCS-Go/releases/tag/v4.0.2-smart.2) | 默认开启智能换线，支持相对降速和绝对低速两种触发条件。合入上游的上传断点续传和失效软链接修复，提供三大桌面平台的压缩包、校验和及许可文件。 |
 
-以下为 qjfoidnh 上游版本记录。
+## qjfoidnh 上游版本记录
 
 **2026.08.21** v4.0.2
 - 修复转存误报STOKEN缺失
@@ -359,12 +404,12 @@ BaiduPCS-Go d --test --smart-min 6 "/我的资源/示例.zip"
 
 ```sh
 go test -run '^TestSmart' ./internal/pcsfunctions/pcsdownload
-go build -trimpath -ldflags '-X main.Version=v4.0.2-smart.2 -s -w' -o BaiduPCS-Go .
+go build -trimpath -ldflags '-X main.Version=v4.0.2-smart.6 -s -w' -o BaiduPCS-Go .
 ```
 
 [GitHub Actions](https://github.com/tsun900/BaiduPCS-Go/actions/workflows/main.yml) 在推送到 `main`、`smart-download` 或发布标签 `v*-smart.*` 时自动测试和构建，也会检查面向 `main` 的拉取请求。可在构建页面手动选择分支或标签运行。分支构建使用 `dev-<提交号>`，标签构建使用标签版本号。正式版请从 [Releases](https://github.com/tsun900/BaiduPCS-Go/releases) 下载。
 
-在 Linux 上安装 Go、Bash、Python 3 和 GNU coreutils 后，可运行 `scripts/package.sh v4.0.2-smart.2`，在 `dist/` 生成所有平台的 ZIP 和校验文件。发布构建使用 Go 1.27.5。
+在 Linux 上安装 Go、Bash、Python 3 和 GNU coreutils 后，可运行 `scripts/package.sh v4.0.2-smart.6`，在 `dist/` 生成所有平台的 ZIP 和校验文件。发布构建使用 Go 1.27.5。
 
 设置好 GOOS 和 GOARCH 环境变量,
 
@@ -700,7 +745,7 @@ BaiduPCS-Go upload <本地文件/目录的路径1> <文件/目录2> <文件/目�
 BaiduPCS-Go u <本地文件/目录的路径1> <文件/目录2> <文件/目录3> ... <目标目录>
 ```
 
-* 上传默认采用分片上传的方式, 上传的文件将会保存到, <目标目录>. 不支持断点续传
+* 默认使用分片上传。中断后，如本地保留了有效断点，可用原命令继续上传。
 
 * 遇到同名文件会自动跳过, 也可配置`upload_policy`选择覆盖或者只跳过同大小文件
 
@@ -1032,7 +1077,7 @@ v3.9.8后上传时支持动态获取pcs服务器, 理论上不需要手动配置
 
 普通用户请将`max_parallel`和`max_download_load`都设置为1, 调大线程数只会在短时间内提升下载速度, 且极易很快触发限速, 导致几小时至几天内账号在各客户端都接近0速. 本软件不支持普通用户提速.
 
-SVIP用户建议`max_parallel`设置为10以上, 根据实际带宽可调大, 但不建议超过20, `max_download_load`设置为1 - 2, 实验表明可以稳定满速下载.
+SVIP 用户可先用 `-p` 对比单个大文件在不同并发数下的速度，再决定是否修改 `max_parallel`。同时下载多个文件时，线程会在文件之间分配。参见[多轮优化实测](#多轮优化实测)。
 
 #### 例子
 ```
@@ -1047,7 +1092,7 @@ BaiduPCS-Go config set -savedir D:/Downloads
 BaiduPCS-Go config set -max_parallel 15
 
 # 组合设置
-BaiduPCS-Go config set -max_parallel 150 -savedir D:/Downloads
+BaiduPCS-Go config set -max_parallel 16 -savedir D:/Downloads
 ```
 
 ## 测试通配符
