@@ -2,8 +2,13 @@ package pcsupload
 
 import (
 	"errors"
+	"io"
+	"net/http"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/checksum"
@@ -65,5 +70,41 @@ func TestJustGoonReturnsPreparedFailure(t *testing.T) {
 
 	if result != prepared {
 		t.Fatalf("expected prepared result, got %#v", result)
+	}
+}
+
+func TestLargeUploadPreflight(t *testing.T) {
+	for _, tt := range []struct {
+		name, quota string
+		want        StepUpload
+	}{
+		{"enough", "1073741824", StepUploadRapidUpload}, {"full", "128", JustGoon},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pcs := baidupcs.NewPCS(1, "")
+			var arrivals atomic.Int32
+			ready := make(chan struct{})
+			pcs.GetClient().Transport = routeTransport(func(r *http.Request) (*http.Response, error) {
+				if arrivals.Add(1) == 2 {
+					close(ready)
+				}
+				select {
+				case <-ready:
+				case <-time.After(2 * time.Second):
+					t.Error("quota and directory checks did not overlap")
+				}
+				body := "{\"list\":[],\"errno\":0}"
+				if strings.HasSuffix(r.URL.Path, "/quota") {
+					body = "{\"quota\":" + tt.quota + ",\"used\":0}"
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			unit := &UploadTaskUnit{PCS: pcs, SavePath: "/sample/data.bin", UploadingDatabase: &UploadingDatabase{}, LocalFileChecksum: &checksum.LocalFileChecksum{LocalFileMeta: checksum.LocalFileMeta{Path: "data.bin", Length: 1 << 30}}}
+			attachTaskInfo(unit)
+			dir := unit.prepareFile()
+			if dir == nil || dir.err != nil || arrivals.Load() != 2 || unit.Step != tt.want {
+				t.Fatalf("dir=%+v requests=%d step=%d", dir, arrivals.Load(), unit.Step)
+			}
+		})
 	}
 }

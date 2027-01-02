@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type (
@@ -35,6 +36,7 @@ type (
 		cancel         context.CancelFunc
 		resume         chan struct{}
 		buf            []byte
+		sizing         *rangeSizing
 		changed        chan<- struct{}
 		err            error
 		status         WorkerStatus
@@ -221,12 +223,10 @@ func (wer *Worker) Execute() {
 	wer.control.Lock()
 	wer.cancel = cancel
 	wer.control.Unlock()
-	// PCS probes cover only the first 32 KiB. Continue immediately when
-	// the probe ended normally inside this worker's assigned range.
-	probe := wer.firstResp
-	code, err := wer.transfer(ctx)
-	if probe != nil && probe.StatusCode == http.StatusPartialContent && code == StatusCodeFailed && errors.Is(err, io.ErrUnexpectedEOF) && wer.wrange.LoadBegin() > 0 && ctx.Err() == nil {
-		code, err = wer.transfer(ctx)
+	started := time.Now()
+	code, err := wer.runRange(ctx)
+	if wer.sizing != nil {
+		wer.sizing.observe(time.Since(started), code == StatusCodeSucceeded)
 	}
 	cancel()
 	wer.control.Lock()
@@ -240,7 +240,37 @@ func (wer *Worker) Execute() {
 	}
 }
 
-func (wer *Worker) transfer(ctx context.Context) (StatusCode, error) {
+// A short probe, an interrupted request or a server-side range cap may
+// leave part of the reserved interval outstanding. Continue from the
+// committed offset; the monitor must never see a partial success.
+func (wer *Worker) runRange(ctx context.Context) (StatusCode, error) {
+	for {
+		begin, end := wer.wrange.LoadBegin(), wer.wrange.LoadEnd()
+		probe := wer.firstResp
+		if wer.sizing != nil {
+			end = begin + min(end-begin, wer.sizing.next)
+		}
+		code, err := wer.transfer(ctx, end)
+		if ctx.Err() != nil {
+			return StatusCodeCanceled, ctx.Err()
+		}
+		if errors.Is(err, errRangeTooLarge) {
+			wer.sizing.limit = wer.sizing.base
+			wer.sizing.next = wer.sizing.base
+			continue
+		}
+		if code == StatusCodeSucceeded && wer.sizing != nil && wer.wrange.Len() > 0 {
+			continue // finished one sub-request of a larger reservation
+		}
+		if probe != nil && probe.StatusCode == http.StatusPartialContent && code == StatusCodeFailed &&
+			errors.Is(err, io.ErrUnexpectedEOF) && wer.wrange.LoadBegin() > begin {
+			continue
+		}
+		return code, err
+	}
+}
+
+func (wer *Worker) transfer(ctx context.Context, end int64) (StatusCode, error) {
 	single := wer.acceptRanges == ""
 	first := wer.firstResp
 	wer.firstResp = nil
@@ -260,7 +290,7 @@ func (wer *Worker) transfer(ctx context.Context) (StatusCode, error) {
 			header["Referer"] = wer.referer
 		}
 		if !single {
-			header["Range"] = fmt.Sprintf("%s=%d-%d", wer.acceptRanges, wer.wrange.LoadBegin(), wer.wrange.LoadEnd()-1)
+			header["Range"] = fmt.Sprintf("%s=%d-%d", wer.acceptRanges, wer.wrange.LoadBegin(), end-1)
 		}
 		var err error
 		resp, err = wer.client.ReqContext(ctx, http.MethodGet, wer.url, nil, header)
@@ -271,7 +301,9 @@ func (wer *Worker) transfer(ctx context.Context) (StatusCode, error) {
 			return StatusCodeNetError, err
 		}
 		defer resp.Body.Close()
-
+		if wer.sizing != nil && wer.sizing.rejected(resp, end-wer.wrange.LoadBegin()) {
+			return StatusCodeFailed, errRangeTooLarge
+		}
 	}
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusPartialContent:
@@ -293,8 +325,9 @@ func (wer *Worker) transfer(ctx context.Context) (StatusCode, error) {
 				return StatusCodeInternalError, fmt.Errorf("unexpected Content-Range: %q", raw)
 			}
 		}
-		if first == nil && resp.ContentLength >= 0 && resp.ContentLength != wer.wrange.Len() {
-			return StatusCodeInternalError, fmt.Errorf("Content-Length is unexpected: %d, need %d", resp.ContentLength, wer.wrange.Len())
+		expected := end - wer.wrange.LoadBegin()
+		if first == nil && resp.ContentLength >= 0 && resp.ContentLength != expected {
+			return StatusCodeInternalError, fmt.Errorf("Content-Length is unexpected: %d, need %d", resp.ContentLength, expected)
 		}
 		if total := ParseContentRange(resp.Header.Get("Content-Range")); total > 0 && wer.totalSize > 0 && total != wer.totalSize {
 			return StatusCodeInternalError, fmt.Errorf("Content-Range total length is unexpected: %d, need %d", total, wer.totalSize)
@@ -321,10 +354,11 @@ func (wer *Worker) transfer(ctx context.Context) (StatusCode, error) {
 		wer.status.SetStatusCode(StatusCodeDownloading)
 		buf := wer.buf
 		if !single {
-			if wer.wrange.Len() <= 0 {
+			left := min(wer.wrange.LoadEnd(), end) - wer.wrange.LoadBegin()
+			if left <= 0 {
 				return StatusCodeSucceeded, nil
 			}
-			buf = buf[:min(int64(len(buf)), wer.wrange.Len())]
+			buf = buf[:min(int64(len(buf)), left)]
 		}
 		n, err := resp.Body.Read(buf)
 		if ctx.Err() != nil {
@@ -339,7 +373,7 @@ func (wer *Worker) transfer(ctx context.Context) (StatusCode, error) {
 				return StatusCodeInternalError, writeErr
 			}
 		}
-		if !single && wer.wrange.Len() <= 0 {
+		if !single && (wer.wrange.Len() <= 0 || wer.wrange.LoadBegin() == end) {
 			return StatusCodeSucceeded, nil
 		}
 		if err != nil {

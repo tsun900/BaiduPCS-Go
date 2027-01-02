@@ -148,13 +148,23 @@ func (gen *RangeListGen) IsDone() bool { return gen.LoadBegin() >= gen.total }
 
 // GenRange reserves a disjoint half-open interval, including the final remainder.
 func (gen *RangeListGen) GenRange() (int, *Range) {
+	return gen.GenRangeSize(0)
+}
+
+// GenRangeSize reserves a larger contiguous span without changing the
+// checkpoint's base block size. Fixed-count partitions retain their layout.
+func (gen *RangeListGen) GenRangeSize(size int64) (int, *Range) {
 	gen.mu.Lock()
 	defer gen.mu.Unlock()
 	if gen.begin >= gen.total {
 		return gen.count, nil
 	}
 	i := gen.count
-	end := gen.begin + min(gen.total-gen.begin, gen.blockSizeLocked())
+	block := gen.blockSizeLocked()
+	if gen.rangeGenMode == RangeGenMode_BlockSize {
+		block = max(block, size)
+	}
+	end := gen.begin + min(gen.total-gen.begin, block)
 	if gen.rangeGenMode == RangeGenMode_Default && i+1 >= gen.parallel {
 		end = gen.total
 	}

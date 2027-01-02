@@ -58,6 +58,9 @@ func (dtu *DownloadTaskUnit) downloadPlan() (*downloader.Config, downloader.DURL
 		case http.StatusPartialContent, http.StatusOK:
 			if resp.ContentLength >= span && size == dtu.FileInfo.Size {
 				cfg.BlockSize = span
+				if size > 64<<20 && resp.StatusCode == http.StatusPartialContent && resp.ContentLength == span {
+					cfg.MaxRangeSize = 16 << 20
+				}
 			}
 		}
 		return size, resp, nil

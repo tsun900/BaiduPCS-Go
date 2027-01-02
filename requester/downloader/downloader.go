@@ -125,7 +125,7 @@ func (der *Downloader) lazyInit() {
 
 // SelectParallel 获取合适的 parallel
 func (der *Downloader) SelectParallel(single bool, maxParallel int, totalSize int64, instanceRangeList transfer.RangeList) (parallel int) {
-	isRange := instanceRangeList != nil && len(instanceRangeList) > 0
+	isRange := len(instanceRangeList) > 0
 	if single { //不支持多线程
 		parallel = 1
 	} else if isRange {
@@ -439,7 +439,7 @@ func (der *Downloader) Execute() error {
 	}
 
 	// 数据平均分配给各个线程
-	isRange := bii.Ranges != nil && len(bii.Ranges) > 0
+	isRange := len(bii.Ranges) > 0
 	if !isRange {
 		// 没有使用断点续传
 		// 分配线程
@@ -469,6 +469,14 @@ func (der *Downloader) Execute() error {
 
 		worker := NewWorker(k, loadBalancer.URL, writer)
 		worker.buf = make([]byte, cacheSize)
+		if !single && parallel == 1 && status.RangeListGen().RangeGenMode() == transfer.RangeGenMode_BlockSize {
+			if !isInstance && der.config.MaxRate == 0 && der.config.MaxRangeSize > blockSize {
+				worker.sizing = &rangeSizing{base: blockSize, limit: der.config.MaxRangeSize, next: blockSize}
+			} else if isInstance && r.Len() > blockSize {
+				// Resume an enlarged partial span in conservative base-size requests.
+				worker.sizing = &rangeSizing{base: blockSize, limit: blockSize, next: blockSize}
+			}
+		}
 		worker.SetClient(der.client)
 		worker.SetWriteMutex(writeMu)
 		worker.SetReferer(loadBalancer.Referer)

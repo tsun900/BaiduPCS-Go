@@ -35,8 +35,13 @@ func TestPeriodicRotationKeepsFallbackInReserve(t *testing.T) {
 	p.SetPCSAddr("c10.pcs.baidu.com")
 	u := &PCSUpload{pcs: p, remaining: []string{"c9.pcs.baidu.com"}, origin: "pcs.baidu.com"}
 	for i := 1; i <= 6; i++ {
+		old := p.GetPCSAddr()
 		u.rotateRoute(i*pcsPeriod - 1)
-		u.rotateRoute(i*pcsPeriod - 1)
+		if p.GetPCSAddr() != old {
+			t.Fatal("last part of a group changed hosts")
+		}
+		u.rotateRoute(i * pcsPeriod)
+		u.rotateRoute(i * pcsPeriod)
 		want := "c10.pcs.baidu.com"
 		if i%2 == 1 {
 			want = "c9.pcs.baidu.com"

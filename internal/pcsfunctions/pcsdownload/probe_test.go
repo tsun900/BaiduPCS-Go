@@ -116,11 +116,12 @@ func TestLargeDownloadStillAllowsRouteChanges(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Requested-Range", r.Header.Get("Range"))
 		w.Header().Set("x-bs-file-size", "134217728")
+		w.Header().Set("Content-Length", "4194304")
 		w.WriteHeader(http.StatusPartialContent)
 	}))
 	defer srv.Close()
 	dtu := DownloadTaskUnit{Cfg: &downloader.Config{MaxParallel: 1, Mode: transfer.RangeGenMode_BlockSize, IsTest: true}, FileInfo: &baidupcs.FileDirectory{Size: 128 << 20}}
-	_, check := dtu.downloadPlan()
+	cfg, check := dtu.downloadPlan()
 	client := requester.NewHTTPClient()
 	defer client.CloseIdleConnections()
 	_, resp, err := check(client, srv.URL)
@@ -129,6 +130,9 @@ func TestLargeDownloadStillAllowsRouteChanges(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	first := resp.Header.Get("X-Requested-Range")
+	if cfg.MaxRangeSize != 16<<20 || cfg.BlockSize != 4<<20 {
+		t.Fatalf("range plan: %+v", cfg)
+	}
 	if first != "bytes=0-4194303" {
 		t.Fatal(first)
 	}

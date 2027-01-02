@@ -17,6 +17,7 @@ import (
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/uploader"
 	"path"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -70,8 +71,19 @@ func (utu *UploadTaskUnit) SetTaskInfo(taskInfo *taskframework.TaskInfo) {
 	utu.taskInfo = taskInfo
 }
 
-// prepareFile 解析文件阶段
-func (utu *UploadTaskUnit) prepareFile() {
+type uploadDirectory struct {
+	files baidupcs.FileDirectoryList
+	err   pcserror.Error
+}
+
+func (utu *UploadTaskUnit) lookupDirectory() uploadDirectory {
+	files, err := utu.PCS.CacheFilesDirectoriesList(utu.panDir, baidupcs.DefaultOrderOptions)
+	return uploadDirectory{files, err}
+}
+
+// prepareFile checks the quota and looks up the parent directory concurrently
+// for fresh large uploads. Join before returning, including on a quota error.
+func (utu *UploadTaskUnit) prepareFile() (directory *uploadDirectory) {
 	// 解析文件保存路径
 	var (
 		panDir, panFile = path.Split(utu.SavePath)
@@ -97,6 +109,17 @@ func (utu *UploadTaskUnit) prepareFile() {
 	}
 
 	if utu.LocalFileChecksum.Length > baidupcs.MinCheckLeftSpaceThreshold {
+		if !utu.NoRapidUpload {
+			utu.PCS.GetClient() // initialize shared client fields before parallel use
+			var wg sync.WaitGroup
+			directory = &uploadDirectory{}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				*directory = utu.lookupDirectory()
+			}()
+			defer wg.Wait()
+		}
 		freeSpace, err := utu.PCS.SpaceLeftInfo()
 		if err == nil && freeSpace < utu.LocalFileChecksum.Length {
 			fmt.Printf("[%s] 目标文件大小超过剩余空间, 跳过...\n", utu.taskInfo.Id())
@@ -139,16 +162,21 @@ func (utu *UploadTaskUnit) prepareFile() {
 
 	// 秒传不分文件大小一律进行
 	utu.Step = StepUploadRapidUpload
+	return
 }
 
 // rapidUpload 执行秒传
-func (utu *UploadTaskUnit) rapidUpload() (isContinue bool, result *taskframework.TaskUnitRunResult) {
+func (utu *UploadTaskUnit) rapidUpload(directory *uploadDirectory) (isContinue bool, result *taskframework.TaskUnitRunResult) {
 	utu.Step = StepUploadRapidUpload
 
 	// TODO: 建立一个通过百度错误码判断重试的函数
 	result = &taskframework.TaskUnitRunResult{}
 
-	fdl, pcsError := utu.PCS.CacheFilesDirectoriesList(utu.panDir, baidupcs.DefaultOrderOptions)
+	if directory == nil {
+		lookup := utu.lookupDirectory()
+		directory = &lookup
+	}
+	fdl, pcsError := directory.files, directory.err
 	if pcsError != nil {
 		switch pcsError.GetErrType() {
 		case pcserror.ErrTypeRemoteError:
@@ -185,16 +213,14 @@ func (utu *UploadTaskUnit) rapidUpload() (isContinue bool, result *taskframework
 	}
 
 	// 检测缓存, 通过文件的md5值判断本地文件和网盘文件是否一样
-	if fdl != nil {
-		for _, fd := range fdl {
-			if fd.Filename == utu.panFile {
-				decodedMD5, _ := hex.DecodeString(fd.MD5)
-				// TODO: fd.MD5 有可能是错误的
-				if (utu.Policy == baidupcs.SkipPolicy) || (bytes.Compare(decodedMD5, utu.LocalFileChecksum.MD5) == 0) {
-					fmt.Printf("[%s] 目标文件, %s, 已存在, 跳过...\n", utu.taskInfo.Id(), utu.SavePath)
-					result.Succeed = true // 成功
-					return
-				}
+	for _, fd := range fdl {
+		if fd.Filename == utu.panFile {
+			decodedMD5, _ := hex.DecodeString(fd.MD5)
+			// TODO: fd.MD5 有可能是错误的
+			if utu.Policy == baidupcs.SkipPolicy || bytes.Equal(decodedMD5, utu.LocalFileChecksum.MD5) {
+				fmt.Printf("[%s] 目标文件, %s, 已存在, 跳过...\n", utu.taskInfo.Id(), utu.SavePath)
+				result.Succeed = true // 成功
+				return
 			}
 		}
 	}
@@ -223,7 +249,7 @@ func (utu *UploadTaskUnit) rapidUpload() (isContinue bool, result *taskframework
 	blockSize := getBlockSize(utu.LocalFileChecksum.Length)
 
 	fmt.Printf("[%s] 开始计算文件分块md5, 请稍候...\n", utu.taskInfo.Id())
-	if utu.LocalFileChecksum.LocalFileMeta.BlocksList == nil || len(utu.LocalFileChecksum.LocalFileMeta.BlocksList) == 0 {
+	if len(utu.LocalFileChecksum.BlocksList) == 0 {
 		err = utu.LocalFileChecksum.CalculateChunkedSum(blockSize)
 		if err != nil {
 			// 不重试
@@ -424,7 +450,6 @@ func (utu *UploadTaskUnit) upload() (result *taskframework.TaskUnitRunResult) {
 			result.NeedRetry = false
 			result.Err = pcsError
 		}
-		return
 	})
 	muer.Execute()
 
@@ -496,7 +521,7 @@ func (utu *UploadTaskUnit) Run() (result *taskframework.TaskUnitRunResult) {
 	defer utu.LocalFileChecksum.Close() // 关闭文件
 
 	// 准备文件
-	utu.prepareFile()
+	directory := utu.prepareFile()
 
 	switch utu.Step {
 	case StepUploadRapidUpload:
@@ -510,7 +535,7 @@ func (utu *UploadTaskUnit) Run() (result *taskframework.TaskUnitRunResult) {
 stepUploadRapidUpload:
 	// 秒传
 	{
-		isContinue, rapidUploadResult := utu.rapidUpload()
+		isContinue, rapidUploadResult := utu.rapidUpload(directory)
 		if !isContinue {
 			// 不继续, 返回秒传的结果
 			return rapidUploadResult

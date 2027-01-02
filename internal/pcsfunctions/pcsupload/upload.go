@@ -106,7 +106,8 @@ func (pu *PCSUpload) advanceRoute(host string) {
 // Rotate healthy hosts periodically, keeping the original address in
 // reserve for failures. Retrying one part must not trigger a second rotation.
 func (pu *PCSUpload) rotateRoute(part int) {
-	if (part+1)%pcsPeriod != 0 {
+	// Part indexes start at zero. Finish the current group on its warm connection.
+	if part == 0 || part%pcsPeriod != 0 {
 		return
 	}
 	pu.routeMu.Lock()

@@ -248,7 +248,11 @@ func (mt *Monitor) TryAddNewWork() {
 	}
 
 	// 有空闲的range, 执行
-	_, r := gen.GenRange()
+	var span int64
+	if availableWorker.sizing != nil {
+		span = availableWorker.sizing.next
+	}
+	_, r := gen.GenRangeSize(span)
 	if r == nil {
 		// 没有range了
 		return
