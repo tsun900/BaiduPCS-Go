@@ -27,12 +27,13 @@ func BaiduPCSURLCheckFunc(client *requester.HTTPClient, durl string) (contentLen
 	return requestRange(client, durl, baidupcs.InitRangeSize)
 }
 
-// A fresh, single-worker locate download can consume the whole first range.
-// Keep short probes for resumes, throttled streams and parallel partitions.
+// Large parallel locate downloads also start with a 4 MiB block.
+// Keep short probes for resumes, throttled streams and small parallel files.
 func (dtu *DownloadTaskUnit) downloadPlan() (*downloader.Config, downloader.DURLCheckFunc) {
 	cfg := dtu.Cfg.Copy()
-	if dtu.DownloadMode != DownloadModeLocate || cfg.MaxParallel != 1 || cfg.MaxRate != 0 ||
-		cfg.Mode != transfer.RangeGenMode_BlockSize || dtu.FileInfo == nil || dtu.FileInfo.Size <= baidupcs.InitRangeSize {
+	if dtu.DownloadMode != DownloadModeLocate || cfg.MaxParallel < 1 || cfg.MaxRate != 0 ||
+		cfg.Mode != transfer.RangeGenMode_BlockSize || dtu.FileInfo == nil || dtu.FileInfo.Size <= baidupcs.InitRangeSize ||
+		(cfg.MaxParallel > 1 && dtu.FileInfo.Size <= 64<<20) {
 		return cfg, BaiduPCSURLCheckFunc
 	}
 	if !cfg.IsTest && cfg.InstanceStatePath != "" {
@@ -60,6 +61,9 @@ func (dtu *DownloadTaskUnit) downloadPlan() (*downloader.Config, downloader.DURL
 				cfg.BlockSize = span
 				if size > 64<<20 && resp.StatusCode == http.StatusPartialContent && resp.ContentLength == span {
 					cfg.MaxRangeSize = 16 << 20
+					if cfg.MaxParallel > 1 {
+						cfg.MaxRangeSize = 8 << 20
+					}
 				}
 			}
 		}

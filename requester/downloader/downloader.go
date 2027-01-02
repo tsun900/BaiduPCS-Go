@@ -469,7 +469,7 @@ func (der *Downloader) Execute() error {
 
 		worker := NewWorker(k, loadBalancer.URL, writer)
 		worker.buf = make([]byte, cacheSize)
-		if !single && parallel == 1 && status.RangeListGen().RangeGenMode() == transfer.RangeGenMode_BlockSize {
+		if !single && status.RangeListGen().RangeGenMode() == transfer.RangeGenMode_BlockSize {
 			if !isInstance && der.config.MaxRate == 0 && der.config.MaxRangeSize > blockSize {
 				worker.sizing = &rangeSizing{base: blockSize, limit: der.config.MaxRangeSize, next: blockSize}
 			} else if isInstance && r.Len() > blockSize {

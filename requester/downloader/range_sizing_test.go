@@ -131,3 +131,51 @@ func TestAdaptiveRanges(t *testing.T) {
 		})
 	}
 }
+
+func TestParallelAdaptiveRanges(t *testing.T) {
+	const base = 256 << 10
+	data := make([]byte, 4<<20+39)
+	for i := range data {
+		data[i] = byte(i/397 + i/65537)
+	}
+	for _, reject := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reject=%v", reject), func(t *testing.T) {
+			var mu sync.Mutex
+			var large, small int
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if header := r.Header.Get("Range"); header != "" {
+					var begin, end int
+					if _, err := fmt.Sscanf(header, "bytes=%d-%d", &begin, &end); err != nil {
+						t.Error(err)
+						http.Error(w, "range", 400)
+						return
+					}
+					enlarged := end-begin+1 > base
+					mu.Lock()
+					if enlarged {
+						large++
+					} else {
+						small++
+					}
+					mu.Unlock()
+					if enlarged && reject {
+						w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+						return
+					}
+				}
+				http.ServeContent(w, r, "sample", time.Time{}, bytes.NewReader(data))
+			}))
+			defer srv.Close()
+			cfg := &Config{MaxParallel: 2, Mode: transfer.RangeGenMode_BlockSize, MaxRangeSize: 2 * base}
+			dst := make([]byte, len(data))
+			if err := NewDownloader(srv.URL, rio.NewBuffer(dst), cfg).Execute(); err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if large == 0 || small == 0 || (reject && large > 2) || !bytes.Equal(dst, data) {
+				t.Fatalf("large=%d small=%d match=%v", large, small, bytes.Equal(dst, data))
+			}
+		})
+	}
+}

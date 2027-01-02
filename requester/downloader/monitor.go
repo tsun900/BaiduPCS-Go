@@ -234,36 +234,36 @@ func (mt *Monitor) TryAddNewWork() {
 		return
 	}
 	gen := mt.status.RangeListGen()
-	if gen == nil || gen.IsDone() {
+	if gen == nil {
 		return
 	}
-
-	if !mt.resetController.CanReset() { //能否建立新连接
-		return
+	// Several workers can finish before the single wakeup is handled.
+	// Refill all idle slots, while retaining the per-window request budget.
+	for range mt.workers {
+		if gen.IsDone() || !mt.resetController.CanReset() {
+			return
+		}
+		w := mt.GetAvailableWorker()
+		if w == nil {
+			return
+		}
+		var span int64
+		if w.sizing != nil {
+			span = w.sizing.next
+			// Leave enough small blocks for the last two waves of workers.
+			if len(mt.workers) > 1 && (mt.status.TotalSize()-gen.LoadBegin())/int64(len(mt.workers))/2 < span {
+				span = 0
+			}
+		}
+		_, r := gen.GenRangeSize(span)
+		if r == nil {
+			return
+		}
+		w.SetRange(r)
+		mt.resetController.AddResetNum()
+		pcsverbose.Verbosef("MONITOR: worker[%d] add new range: %s\n", w.ID(), r.ShowDetails())
+		mt.start(w)
 	}
-
-	availableWorker := mt.GetAvailableWorker()
-	if availableWorker == nil {
-		return
-	}
-
-	// 有空闲的range, 执行
-	var span int64
-	if availableWorker.sizing != nil {
-		span = availableWorker.sizing.next
-	}
-	_, r := gen.GenRangeSize(span)
-	if r == nil {
-		// 没有range了
-		return
-	}
-
-	availableWorker.SetRange(r)
-	availableWorker.ClearStatus()
-
-	mt.resetController.AddResetNum()
-	pcsverbose.Verbosef("MONITOR: worker[%d] add new range: %s\n", availableWorker.ID(), r.ShowDetails())
-	mt.start(availableWorker)
 }
 
 // DynamicSplitWorker 动态分配线程

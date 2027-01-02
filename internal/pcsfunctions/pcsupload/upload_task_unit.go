@@ -199,33 +199,57 @@ func (utu *UploadTaskUnit) rapidUpload(directory *uploadDirectory) (isContinue b
 		}
 	}
 
+	existing := false
+	for _, fd := range fdl {
+		if fd.Filename == utu.panFile {
+			existing = true
+			break
+		}
+	}
+	skipped := func() {
+		fmt.Printf("[%s] 目标文件, %s, 已存在, 跳过...\n", utu.taskInfo.Id(), utu.SavePath)
+		result.Succeed = true
+	}
+	if existing && utu.Policy == baidupcs.SkipPolicy {
+		skipped()
+		return
+	}
 	fmt.Printf("[%s] 开始计算文件元信息, 请稍候...\n", utu.taskInfo.Id())
-
-	// 经测试, 文件的 crc32 值并非秒传文件所必需
-	if utu.LocalFileChecksum.LocalFileMeta.MD5 == nil || utu.LocalFileChecksum.LocalFileMeta.SliceMD5 == nil {
-		err := utu.LocalFileChecksum.Sum(checksum.CHECKSUM_MD5 | checksum.CHECKSUM_SLICE_MD5)
+	file := utu.LocalFileChecksum
+	var uk int64
+	// A new large file always needs the account ID. Overlap its lookup
+	// with the local checksum only after directory and quota checks pass.
+	needsSum := file.MD5 == nil || file.SliceMD5 == nil
+	overlap := needsSum && !existing && file.Length > baidupcs.MinCheckLeftSpaceThreshold
+	if needsSum {
+		var wg sync.WaitGroup
+		if overlap {
+			wg.Add(1)
+			go func() { defer wg.Done(); uk, pcsError = utu.PCS.CacheUK() }()
+		}
+		err := file.Sum(checksum.CHECKSUM_MD5 | checksum.CHECKSUM_SLICE_MD5)
+		wg.Wait()
 		if err != nil {
-			// 不重试
 			result.ResultMessage = "计算文件秒传信息错误"
 			result.Err = err
 			return
 		}
 	}
-
-	// 检测缓存, 通过文件的md5值判断本地文件和网盘文件是否一样
-	for _, fd := range fdl {
-		if fd.Filename == utu.panFile {
-			decodedMD5, _ := hex.DecodeString(fd.MD5)
-			// TODO: fd.MD5 有可能是错误的
-			if utu.Policy == baidupcs.SkipPolicy || bytes.Equal(decodedMD5, utu.LocalFileChecksum.MD5) {
-				fmt.Printf("[%s] 目标文件, %s, 已存在, 跳过...\n", utu.taskInfo.Id(), utu.SavePath)
-				result.Succeed = true // 成功
+	if existing {
+		for _, fd := range fdl {
+			if fd.Filename != utu.panFile {
+				continue
+			}
+			decodedMD5, err := hex.DecodeString(fd.MD5)
+			if err == nil && bytes.Equal(decodedMD5, file.MD5) {
+				skipped()
 				return
 			}
 		}
 	}
-
-	uk, pcsError := utu.PCS.CacheUK()
+	if !overlap {
+		uk, pcsError = utu.PCS.CacheUK()
+	}
 	if pcsError != nil {
 		result.ResultMessage = "获取用户uk错误, 请确保登录信息包含了STOKEN"
 		result.Err = pcsError

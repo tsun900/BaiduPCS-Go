@@ -8,7 +8,7 @@ import (
 
 var errRangeTooLarge = errors.New("server rejected enlarged range")
 
-// Single-worker downloads start with a normal block. Grow only after a
+// Workers start with a normal block. Grow only after a
 // successful fast request and back off quickly if the route slows down.
 type rangeSizing struct{ base, limit, next int64 }
 

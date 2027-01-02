@@ -108,3 +108,27 @@ func TestLargeUploadPreflight(t *testing.T) {
 		})
 	}
 }
+
+func TestSkipExistingBeforeReadingFile(t *testing.T) {
+	unit := &UploadTaskUnit{Policy: baidupcs.SkipPolicy, panFile: "sample.bin", SavePath: "/sample.bin", LocalFileChecksum: &checksum.LocalFileChecksum{}}
+	attachTaskInfo(unit)
+	more, result := unit.rapidUpload(&uploadDirectory{files: baidupcs.FileDirectoryList{&baidupcs.FileDirectory{Filename: "sample.bin"}}})
+	if more || !result.Succeed || result.Err != nil {
+		t.Fatalf("unexpected skip result: %+v", result)
+	}
+}
+
+func TestFailedHashJoinsLookup(t *testing.T) {
+	pcs := baidupcs.NewPCS(1, "")
+	var calls atomic.Int32
+	pcs.GetClient().Transport = routeTransport(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("{\"errno\":-1}"))}, nil
+	})
+	unit := &UploadTaskUnit{PCS: pcs, LocalFileChecksum: &checksum.LocalFileChecksum{LocalFileMeta: checksum.LocalFileMeta{Length: 1 << 30}}}
+	attachTaskInfo(unit)
+	more, result := unit.rapidUpload(&uploadDirectory{})
+	if more || result.Succeed || !errors.Is(result.Err, checksum.ErrFileIsNil) || calls.Load() != 1 {
+		t.Fatalf("calls=%d result=%+v", calls.Load(), result)
+	}
+}

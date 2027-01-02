@@ -120,20 +120,25 @@ func TestLargeDownloadStillAllowsRouteChanges(t *testing.T) {
 		w.WriteHeader(http.StatusPartialContent)
 	}))
 	defer srv.Close()
-	dtu := DownloadTaskUnit{Cfg: &downloader.Config{MaxParallel: 1, Mode: transfer.RangeGenMode_BlockSize, IsTest: true}, FileInfo: &baidupcs.FileDirectory{Size: 128 << 20}}
-	cfg, check := dtu.downloadPlan()
-	client := requester.NewHTTPClient()
-	defer client.CloseIdleConnections()
-	_, resp, err := check(client, srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	first := resp.Header.Get("X-Requested-Range")
-	if cfg.MaxRangeSize != 16<<20 || cfg.BlockSize != 4<<20 {
-		t.Fatalf("range plan: %+v", cfg)
-	}
-	if first != "bytes=0-4194303" {
-		t.Fatal(first)
+	for _, tc := range []struct {
+		workers int
+		limit   int64
+	}{{1, 16 << 20}, {8, 8 << 20}, {16, 8 << 20}} {
+		dtu := DownloadTaskUnit{Cfg: &downloader.Config{MaxParallel: tc.workers, Mode: transfer.RangeGenMode_BlockSize, IsTest: true}, FileInfo: &baidupcs.FileDirectory{Size: 128 << 20}}
+		cfg, check := dtu.downloadPlan()
+		client := requester.NewHTTPClient()
+		defer client.CloseIdleConnections()
+		_, resp, err := check(client, srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		first := resp.Header.Get("X-Requested-Range")
+		if cfg.MaxRangeSize != tc.limit || cfg.BlockSize != 4<<20 {
+			t.Fatalf("range plan: %+v", cfg)
+		}
+		if first != "bytes=0-4194303" {
+			t.Fatal(first)
+		}
 	}
 }
