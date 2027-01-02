@@ -1,0 +1,9 @@
+BaiduPCS-Go-dev-c352c10c27d1-darwin-amd64.zip: OK
+BaiduPCS-Go-dev-c352c10c27d1-darwin-arm64.zip: OK
+BaiduPCS-Go-dev-c352c10c27d1-linux-386.zip: OK
+BaiduPCS-Go-dev-c352c10c27d1-linux-amd64.zip: OK
+BaiduPCS-Go-dev-c352c10c27d1-linux-arm.zip: OK
+BaiduPCS-Go-dev-c352c10c27d1-linux-arm64.zip: OK
+BaiduPCS-Go-dev-c352c10c27d1-windows-386.zip: OK
+BaiduPCS-Go-dev-c352c10c27d1-windows-amd64.zip: OK
+BaiduPCS-Go-dev-c352c10c27d1-windows-arm64.zip: OK
