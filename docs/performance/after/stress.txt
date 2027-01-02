@@ -1,0 +1,5 @@
+ok  	github.com/qjfoidnh/BaiduPCS-Go/requester/downloader	2.212s
+ok  	github.com/qjfoidnh/BaiduPCS-Go/requester/uploader	1.243s
+ok  	github.com/qjfoidnh/BaiduPCS-Go/internal/pcsfunctions/pcsdownload	2.977s
+ok  	github.com/qjfoidnh/BaiduPCS-Go/requester/transfer	1.040s
+ok  	github.com/qjfoidnh/BaiduPCS-Go/requester/rio/speeds	1.533s

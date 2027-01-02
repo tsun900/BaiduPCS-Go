@@ -1,7 +1,8 @@
 package rio
 
 import (
-	"unsafe"
+	"io"
+	"os"
 )
 
 // Buffer 为固定长度的 Buf, 实现 io.WriterAt 接口
@@ -17,16 +18,38 @@ func NewBuffer(buf []byte) *Buffer {
 }
 
 // ReadAt 实现 io.ReadAt 接口
-// 不进行越界检查
 func (b *Buffer) ReadAt(p []byte, off int64) (n int, err error) {
+	if off < 0 {
+		return 0, os.ErrInvalid
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if off >= int64(len(b.Buf)) {
+		return 0, io.EOF
+	}
 	n = copy(p, b.Buf[off:])
+	if n < len(p) {
+		return n, io.EOF
+	}
 	return n, nil
 }
 
 // WriteAt 实现 io.WriterAt 接口
-// 不进行越界检查
 func (b *Buffer) WriteAt(p []byte, off int64) (n int, err error) {
+	if off < 0 {
+		return 0, os.ErrInvalid
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if off >= int64(len(b.Buf)) {
+		return 0, io.ErrShortWrite
+	}
 	n = copy(b.Buf[off:], p)
+	if n < len(p) {
+		return n, io.ErrShortWrite
+	}
 	return n, nil
 }
 
@@ -36,5 +59,5 @@ func (b *Buffer) Bytes() []byte {
 }
 
 func (b *Buffer) String() string {
-	return *(*string)(unsafe.Pointer(&b.Buf))
+	return string(b.Buf)
 }

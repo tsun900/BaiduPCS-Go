@@ -68,7 +68,7 @@ func (fr *fileReadedlen64) Len() int64 {
 	if err != nil {
 		return 0
 	}
-	return info.Size() - fr.readed
+	return info.Size() - atomic.LoadInt64(&fr.readed)
 }
 
 func (rr *rdReadedlen64) Read(b []byte) (n int, err error) {
@@ -83,5 +83,5 @@ func (rr *rdReadedlen64) ReadAt(b []byte, off int64) (n int, err error) {
 }
 
 func (rr *rdReadedlen64) Len() int64 {
-	return rr.size - rr.readed
+	return rr.size - atomic.LoadInt64(&rr.readed)
 }

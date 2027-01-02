@@ -2,6 +2,8 @@ package pcsconfig
 
 import (
 	"fmt"
+	"github.com/mattn/go-isatty"
+	"github.com/mattn/go-runewidth"
 	"github.com/olekukonko/tablewriter"
 	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcstable"
@@ -65,7 +67,7 @@ func (c *PCSConfig) PrintTable() {
 	tb.SetHeader([]string{"名称", "值", "建议值", "描述"})
 	tb.SetHeaderAlignment(tablewriter.ALIGN_LEFT)
 	tb.SetColumnAlignment([]int{tablewriter.ALIGN_DEFAULT, tablewriter.ALIGN_LEFT, tablewriter.ALIGN_LEFT, tablewriter.ALIGN_LEFT})
-	tb.AppendBulk([][]string{
+	rows := [][]string{
 		[]string{"appid", fmt.Sprint(c.AppID), "", "百度 PCS 应用ID"},
 		[]string{"cache_size", converter.ConvertFileSize(int64(c.CacheSize), 2), "1KB ~ 256KB", "下载缓存, 如果硬盘占用高或下载速度慢, 请尝试调大此值"},
 		[]string{"max_parallel", strconv.Itoa(c.MaxParallel), "1 ~ 20", "下载总最大并发量, 非svip不可>1"},
@@ -88,6 +90,18 @@ func (c *PCSConfig) PrintTable() {
 		[]string{"proxy", c.Proxy, "", "设置代理, 支持 http/socks5 代理"},
 		[]string{"proxy_hostnames", c.ProxyHostnames, "", "设置走代理的域名范围, 多个域名以逗号分隔, 留空表示全部代理. 国外VPS遇上传问题可尝试代理pan.baidu.com回国"},
 		[]string{"local_addrs", c.LocalAddrs, "", "设置本地网卡地址, 多个地址用逗号隔开"},
-	})
+	}
+	// Preserve machine-readable redirected output. Keep long user agents and
+	// descriptions inside their columns on interactive terminals.
+	if isatty.IsTerminal(os.Stdout.Fd()) || isatty.IsCygwinTerminal(os.Stdout.Fd()) {
+		for _, row := range rows {
+			for i, width := range []int{20, 25, 25, 34} {
+				if runewidth.StringWidth(row[i]) > width {
+					row[i] = runewidth.Wrap(row[i], width)
+				}
+			}
+		}
+	}
+	tb.AppendBulk(rows)
 	tb.Render()
 }

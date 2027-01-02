@@ -1,0 +1,51 @@
+tool        工具箱
+help, ?, ？  Shows a list of commands or help for one command
+clear, cls   清空控制台
+env          显示程序环境变量
+run          执行系统命令
+sumfile, sf  获取本地文件的秒传信息(目前秒传功能已失效)
+update       检测程序更新
+login       登录百度账号
+loglist     列出帐号列表
+logout      退出百度帐号
+setastoken  设定当前账号的accessToken
+su          切换百度帐号
+who         获取当前帐号
+cd                      切换工作目录
+cp                      拷贝文件/目录
+download, d             下载文件/目录
+export, ep              导出文件/目录
+locate, lt              获取下载直链
+ls, l, ll               列出目录
+match                   测试通配符
+meta                    获取文件/目录的元信息
+mkdir                   创建目录
+mv                      移动/重命名文件/目录
+offlinedl, clouddl, od  离线下载
+pwd                     输出工作目录
+quota                   获取网盘配额
+recycle                 回收站
+rm                      删除文件/目录
+search, s               搜索文件
+share                   分享文件/目录
+transfer                转存文件/目录
+tree, t                 列出目录的树形图
+upload, u               上传文件/目录
+config  显示和修改程序配置项
+tool showtime  显示当前时间(北京时间)
+tool getip     获取IP地址
+tool enc       加密文件
+tool dec       解密文件
+share set, s     设置分享文件/目录
+share list, l    列出已分享文件/目录
+share cancel, c  取消分享文件/目录
+offlinedl add, a          添加离线下载任务
+offlinedl query, q        精确查询离线下载任务
+offlinedl list, ls, l     查询离线下载任务列表
+offlinedl cancel, c       取消离线下载任务
+offlinedl delete, del, d  删除离线下载任务
+recycle list, ls, l  列出回收站文件列表
+recycle restore, r   还原回收站文件或目录
+recycle delete, d    删除回收站文件或目录/清空回收站
+config set    修改程序配置项
+config reset  恢复默认配置项

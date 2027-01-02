@@ -32,7 +32,9 @@ func (mrl *multiReaderLen) Read(p []byte) (n int, err error) {
 func (mrl *multiReaderLen) Len() int {
 	var i int
 	for k := range mrl.mrls {
-		i += mrl.mrls[k].Len()
+		if r := mrl.mrls[k]; r != nil {
+			i += r.Len()
+		}
 	}
 	return i
 }
@@ -65,7 +67,9 @@ func (mrl64 *multiReaderLen64) Read(p []byte) (n int, err error) {
 func (mrl64 *multiReaderLen64) Len() int64 {
 	var l int64
 	for k := range mrl64.mrl64s {
-		l += mrl64.mrl64s[k].Len()
+		if r := mrl64.mrl64s[k]; r != nil {
+			l += r.Len()
+		}
 	}
 	return l
 }

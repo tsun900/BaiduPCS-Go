@@ -29,7 +29,8 @@ type (
 		client *requester.HTTPClient
 
 		executeTime time.Time
-		executed    bool
+		started     chan struct{}
+		totalSize   int64
 		finished    chan struct{}
 
 		checkFunc CheckFunc
@@ -45,7 +46,7 @@ var (
 // NewUploader 返回 uploader 对象, url: 上传地址, readerlen64: 实现 rio.ReaderLen64 接口的对象, 例如文件
 func NewUploader(url string, readerlen64 rio.ReaderLen64) (uploader *Uploader) {
 	uploader = &Uploader{
-		url:      url,
+		url: url, started: make(chan struct{}), finished: make(chan struct{}),
 		readed64: NewReaded64(readerlen64),
 	}
 
@@ -68,12 +69,12 @@ func (u *Uploader) SetClient(c *requester.HTTPClient) {
 	u.client = c
 }
 
-//SetContentType 设置Content-Type
+// SetContentType 设置Content-Type
 func (u *Uploader) SetContentType(contentType string) {
 	u.contentType = contentType
 }
 
-//SetCheckFunc 设置上传完成的检测函数
+// SetCheckFunc 设置上传完成的检测函数
 func (u *Uploader) SetCheckFunc(checkFunc CheckFunc) {
 	u.checkFunc = checkFunc
 }
@@ -84,12 +85,16 @@ func (u *Uploader) Execute() {
 
 	// 开始上传
 	u.executeTime = time.Now()
-	u.executed = true
+	u.totalSize = u.readed64.Len()
+	close(u.started)
 	resp, _, err := u.execute()
 
 	// 上传结束
 	close(u.finished)
 
+	if resp != nil {
+		defer resp.Body.Close()
+	}
 	if u.checkFunc != nil {
 		u.checkFunc(resp, err)
 	}

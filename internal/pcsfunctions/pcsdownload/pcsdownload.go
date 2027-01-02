@@ -1,8 +1,10 @@
 package pcsdownload
 
 import (
+	"fmt"
 	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester"
+	"github.com/qjfoidnh/BaiduPCS-Go/requester/downloader"
 	"net/http"
 	"strconv"
 )
@@ -31,6 +33,17 @@ func BaiduPCSURLCheckFunc(client *requester.HTTPClient, durl string) (contentLen
 	}
 
 	contentLengthStr := resp.Header.Get("x-bs-file-size")
-	contentLength, _ = strconv.ParseInt(contentLengthStr, 10, 64)
+	contentLength, err = strconv.ParseInt(contentLengthStr, 10, 64)
+	if err != nil || contentLength <= 0 {
+		if resp.StatusCode == http.StatusPartialContent {
+			contentLength = downloader.ParseContentRange(resp.Header.Get("Content-Range"))
+			if contentLength <= 0 {
+				resp.Body.Close()
+				return 0, nil, fmt.Errorf("partial response lacks total file size")
+			}
+		} else {
+			contentLength = resp.ContentLength
+		}
+	}
 	return contentLength, resp, nil
 }

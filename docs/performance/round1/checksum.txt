@@ -1,0 +1,26 @@
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkChecksum/Small-4         	   31388	      9459 ns/op	    4632 B/op	       8 allocs/op
+BenchmarkChecksum/Small-4         	   32414	      9355 ns/op	    4632 B/op	       8 allocs/op
+BenchmarkChecksum/Small-4         	   31848	      9393 ns/op	    4632 B/op	       8 allocs/op
+BenchmarkChecksum/Small-4         	   31216	      9381 ns/op	    4632 B/op	       8 allocs/op
+BenchmarkChecksum/Small-4         	   31486	      9391 ns/op	    4632 B/op	       8 allocs/op
+BenchmarkChecksum/Prefix-4        	    1076	    259846 ns/op	  131592 B/op	       7 allocs/op
+BenchmarkChecksum/Prefix-4        	    1086	    258504 ns/op	  131592 B/op	       7 allocs/op
+BenchmarkChecksum/Prefix-4        	    1082	    263317 ns/op	  131608 B/op	       7 allocs/op
+BenchmarkChecksum/Prefix-4        	    1063	    259762 ns/op	  131608 B/op	       7 allocs/op
+BenchmarkChecksum/Prefix-4        	    1068	    258768 ns/op	  131608 B/op	       7 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32105405 ns/op	  131608 B/op	       8 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32624144 ns/op	  131608 B/op	       8 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32254201 ns/op	  131608 B/op	       8 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32096475 ns/op	  131608 B/op	       8 allocs/op
+BenchmarkChecksum/Full-4          	       8	  31701044 ns/op	  131608 B/op	       8 allocs/op
+BenchmarkChecksum/Blocks-4        	      34	   8146647 ns/op	  526116 B/op	      26 allocs/op
+BenchmarkChecksum/Blocks-4        	      33	   8364234 ns/op	  525925 B/op	      26 allocs/op
+BenchmarkChecksum/Blocks-4        	      32	   8245170 ns/op	  525811 B/op	      26 allocs/op
+BenchmarkChecksum/Blocks-4        	      33	   8294312 ns/op	  525901 B/op	      26 allocs/op
+BenchmarkChecksum/Blocks-4        	      34	   8108246 ns/op	  525792 B/op	      26 allocs/op
+PASS
+ok  	github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark	6.991s

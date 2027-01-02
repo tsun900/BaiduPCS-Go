@@ -27,8 +27,6 @@ func DoDownload(durl string, savePath string, cfg *Config) {
 
 	download := NewDownloader(durl, writer, cfg)
 
-	exitDownloadFunc := make(chan struct{})
-
 	download.OnDownloadStatusEvent(func(status transfer.DownloadStatuser, workersCallback func(RangeWorkerFunc)) {
 		var ts string
 		if status.TotalSize() <= 0 {
@@ -46,7 +44,7 @@ func DoDownload(durl string, savePath string, cfg *Config) {
 	})
 
 	err = download.Execute()
-	close(exitDownloadFunc)
+
 	if err != nil {
 		fmt.Printf("err: %s\n", err)
 	}

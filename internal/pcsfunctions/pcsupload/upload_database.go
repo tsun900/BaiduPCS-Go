@@ -1,15 +1,14 @@
 package pcsupload
 
 import (
+	"bytes"
 	"errors"
 	"github.com/qjfoidnh/BaiduPCS-Go/internal/pcsconfig"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/checksum"
-	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/converter"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/jsonhelper"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/uploader"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 )
@@ -33,7 +32,7 @@ type (
 
 // NewUploadingDatabase 初始化未完成上传的数据库, 从库中读取内容
 func NewUploadingDatabase() (ud *UploadingDatabase, err error) {
-	file, err := os.OpenFile(filepath.Join(pcsconfig.GetConfigDir(), UploadingFileName), os.O_CREATE|os.O_RDWR, 0777)
+	file, err := os.OpenFile(filepath.Join(pcsconfig.GetConfigDir(), UploadingFileName), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -43,6 +42,7 @@ func NewUploadingDatabase() (ud *UploadingDatabase, err error) {
 	}
 	info, err := file.Stat()
 	if err != nil {
+		file.Close()
 		return nil, err
 	}
 
@@ -52,10 +52,8 @@ func NewUploadingDatabase() (ud *UploadingDatabase, err error) {
 
 	err = jsonhelper.UnmarshalData(file, ud)
 	if err != nil {
-		_, err = file.Write([]byte(""))
-		if err != nil {
-			return nil, err
-		}
+		file.Close()
+		return nil, err
 	}
 
 	return ud, nil
@@ -73,11 +71,11 @@ func (ud *UploadingDatabase) Save() error {
 	ud.Timestamp = time.Now().Unix()
 
 	var (
-		builder = &strings.Builder{}
+		builder = &bytes.Buffer{}
 		err     = jsonhelper.MarshalData(builder, ud)
 	)
 	if err != nil {
-		panic(err)
+		return err
 	}
 
 	err = ud.dataFile.Truncate(int64(builder.Len()))
@@ -85,8 +83,7 @@ func (ud *UploadingDatabase) Save() error {
 		return err
 	}
 
-	str := builder.String()
-	_, err = ud.dataFile.WriteAt(converter.ToBytes(str), 0)
+	_, err = ud.dataFile.WriteAt(builder.Bytes(), 0)
 	if err != nil {
 		return err
 	}
@@ -131,6 +128,9 @@ func (ud *UploadingDatabase) UpdateFullBlock(meta *checksum.LocalFileMeta, state
 			continue
 		}
 		if uploading.LocalFileMeta.EqualLengthMD5(meta) || uploading.LocalFileMeta.Path == meta.Path {
+			if state == nil || len(state.BlockList) < len(meta.BlocksList) {
+				return
+			}
 			if len(meta.BlocksList) > 0 {
 				for index, md5 := range meta.BlocksList {
 					state.BlockList[index].CheckSum = md5
@@ -174,7 +174,9 @@ func (ud *UploadingDatabase) Search(meta *checksum.LocalFileMeta) *uploader.Inst
 
 	meta.CompleteAbsPath()
 	ud.clearModTimeChange()
-	for _, uploading := range ud.UploadingList {
+	ud.lock.Lock()
+	defer ud.lock.Unlock()
+	for i, uploading := range ud.UploadingList {
 		if uploading.LocalFileMeta == nil {
 			continue
 		}
@@ -188,7 +190,7 @@ func (ud *UploadingDatabase) Search(meta *checksum.LocalFileMeta) *uploader.Inst
 			// 移除旧的信息
 			// 目前只是比较了文件大小
 			if meta.Length != uploading.LocalFileMeta.Length {
-				ud.Delete(meta)
+				ud.deleteIndex(i)
 				return nil
 			}
 

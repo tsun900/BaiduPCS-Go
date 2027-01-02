@@ -2,10 +2,9 @@
 package pcsconfig
 
 import (
-	"github.com/json-iterator/go"
+	"encoding/json"
 	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil"
-	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/jsonhelper"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsverbose"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester"
 	"os"
@@ -88,6 +87,8 @@ func (c *PCSConfig) Reload() error {
 
 // Close 关闭配置文件
 func (c *PCSConfig) Close() error {
+	c.fileMu.Lock()
+	defer c.fileMu.Unlock()
 	if c.configFile != nil {
 		err := c.configFile.Close()
 		c.configFile = nil
@@ -98,6 +99,12 @@ func (c *PCSConfig) Close() error {
 
 // Save 保存配置信息到配置文件
 func (c *PCSConfig) Save() error {
+	c.fileMu.Lock()
+	defer c.fileMu.Unlock()
+	return c.saveLocked()
+}
+
+func (c *PCSConfig) saveLocked() error {
 	// 检测配置项是否合法, 不合法则自动修复
 	c.fix()
 
@@ -106,13 +113,10 @@ func (c *PCSConfig) Save() error {
 		return err
 	}
 
-	c.fileMu.Lock()
-	defer c.fileMu.Unlock()
-
-	data, err := jsoniter.MarshalIndent(c, "", " ")
+	data, err := json.MarshalIndent(c, "", " ")
 	if err != nil {
 		// json数据生成失败
-		panic(err)
+		return err
 	}
 
 	// 减掉多余的部分
@@ -121,12 +125,7 @@ func (c *PCSConfig) Save() error {
 		return err
 	}
 
-	_, err = c.configFile.Seek(0, os.SEEK_SET)
-	if err != nil {
-		return err
-	}
-
-	_, err = c.configFile.Write(data)
+	_, err = c.configFile.WriteAt(data, 0)
 	if err != nil {
 		return err
 	}
@@ -135,6 +134,8 @@ func (c *PCSConfig) Save() error {
 }
 
 func (c *PCSConfig) init() error {
+	c.fileMu.Lock()
+	defer c.fileMu.Unlock()
 	if c.configFilePath == "" {
 		return ErrConfigFileNotExist
 	}
@@ -178,10 +179,8 @@ func (c *PCSConfig) lazyOpenConfigFile() (err error) {
 		return nil
 	}
 
-	c.fileMu.Lock()
 	os.MkdirAll(filepath.Dir(c.configFilePath), 0700)
 	c.configFile, err = os.OpenFile(c.configFilePath, os.O_CREATE|os.O_RDWR, 0600)
-	c.fileMu.Unlock()
 
 	if err != nil {
 		if os.IsPermission(err) {
@@ -209,19 +208,16 @@ func (c *PCSConfig) loadConfigFromFile() (err error) {
 	}
 
 	if info.Size() == 0 {
-		err = c.Save()
+		err = c.saveLocked()
 		return err
 	}
-
-	c.fileMu.Lock()
-	defer c.fileMu.Unlock()
 
 	_, err = c.configFile.Seek(0, os.SEEK_SET)
 	if err != nil {
 		return err
 	}
 
-	err = jsonhelper.UnmarshalData(c.configFile, c)
+	err = json.NewDecoder(c.configFile).Decode(c)
 	if err != nil {
 		return ErrConfigContentsParseError
 	}
@@ -246,7 +242,6 @@ func (c *PCSConfig) InitDefaultConfig() {
 	c.LocalAddrs = ""
 	c.IgnoreIllegal = true
 	c.ForceLogin = ""
-	c.EnableHTTPS = true
 
 	// 设置默认的下载路径
 	switch runtime.GOOS {

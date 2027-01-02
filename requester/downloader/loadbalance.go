@@ -34,17 +34,15 @@ func (lbrl *LoadBalancerResponseList) SequentialGet() *LoadBalancerResponse {
 		return nil
 	}
 
-	if int(lbrl.cursor) >= len(lbrl.lbr) {
-		lbrl.cursor = 0
-	}
-
-	lbr := lbrl.lbr[int(lbrl.cursor)]
-	atomic.AddInt32(&lbrl.cursor, 1)
-	return lbr
+	index := uint32(atomic.AddInt32(&lbrl.cursor, 1) - 1)
+	return lbrl.lbr[index%uint32(len(lbrl.lbr))]
 }
 
 // RandomGet 随机获取
 func (lbrl *LoadBalancerResponseList) RandomGet() *LoadBalancerResponse {
+	if len(lbrl.lbr) == 0 {
+		return nil
+	}
 	return lbrl.lbr[RandomNumber(0, len(lbrl.lbr))]
 }
 

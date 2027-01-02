@@ -1,0 +1,93 @@
+args	base_exit	final_exit	same_stdout	same_stderr
+help	0	0	True	True
+-h	0	0	True	True
+--version	0	0	True	True
+-v	0	0	True	True
+config	0	0	True	True
+loglist	0	0	True	True
+who	0	0	True	True
+pwd	0	0	True	True
+tool --help	0	0	True	True
+help tool	0	0	True	True
+clear --help	0	0	True	True
+help clear	0	0	True	True
+env --help	0	0	True	True
+help env	0	0	True	True
+run --help	0	0	True	True
+help run	0	0	True	True
+sumfile --help	0	0	True	True
+help sumfile	0	0	True	True
+update --help	0	0	True	True
+help update	0	0	True	True
+login --help	0	0	True	True
+help login	0	0	True	True
+loglist --help	0	0	True	True
+help loglist	0	0	True	True
+logout --help	0	0	True	True
+help logout	0	0	True	True
+setastoken --help	0	0	True	True
+help setastoken	0	0	True	True
+su --help	0	0	True	True
+help su	0	0	True	True
+who --help	0	0	True	True
+help who	0	0	True	True
+cd --help	0	0	True	True
+help cd	0	0	True	True
+cp --help	0	0	True	True
+help cp	0	0	True	True
+download --help	0	0	True	True
+help download	0	0	True	True
+export --help	0	0	True	True
+help export	0	0	True	True
+locate --help	0	0	True	True
+help locate	0	0	True	True
+ls --help	0	0	True	True
+help ls	0	0	True	True
+match --help	0	0	True	True
+help match	0	0	True	True
+meta --help	0	0	True	True
+help meta	0	0	True	True
+mkdir --help	0	0	True	True
+help mkdir	0	0	True	True
+mv --help	0	0	True	True
+help mv	0	0	True	True
+offlinedl --help	0	0	True	True
+help offlinedl	0	0	True	True
+pwd --help	0	0	True	True
+help pwd	0	0	True	True
+quota --help	0	0	True	True
+help quota	0	0	True	True
+recycle --help	0	0	True	True
+help recycle	0	0	True	True
+rm --help	0	0	True	True
+help rm	0	0	True	True
+search --help	0	0	True	True
+help search	0	0	True	True
+share --help	0	0	True	True
+help share	0	0	True	True
+transfer --help	0	0	True	True
+help transfer	0	0	True	True
+tree --help	0	0	True	True
+help tree	0	0	True	True
+upload --help	0	0	True	True
+help upload	0	0	True	True
+config --help	0	0	True	True
+help config	0	0	True	True
+tool showtime --help	0	0	True	True
+tool getip --help	0	0	True	True
+tool enc --help	0	0	True	True
+tool dec --help	0	0	True	True
+share set --help	0	0	True	True
+share list --help	0	0	True	True
+share cancel --help	0	0	True	True
+offlinedl add --help	0	0	True	True
+offlinedl query --help	0	0	True	True
+offlinedl list --help	0	0	True	True
+offlinedl cancel --help	0	0	True	True
+offlinedl delete --help	0	0	True	True
+recycle list --help	0	0	True	True
+recycle restore --help	0	0	True	True
+recycle delete --help	0	0	True	True
+config set --help	0	0	True	True
+config reset --help	0	0	True	True
+sumfile FIXTURES/fixture.bin	0	0	True	True

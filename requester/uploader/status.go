@@ -46,29 +46,25 @@ func (us *UploadStatus) TimeElapsed() time.Duration {
 
 // GetStatusChan 获取上传状态，未使用
 func (u *Uploader) GetStatusChan() <-chan Status {
-	c := make(chan Status)
-
+	c := make(chan Status, 1)
 	go func() {
+		defer close(c)
+		<-u.started
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		var last int64
 		for {
 			select {
 			case <-u.finished:
-				close(c)
 				return
-			default:
-				if !u.executed {
-					time.Sleep(1 * time.Second)
-					continue
-				}
-
-				old := u.readed64.Readed()
-				time.Sleep(1 * time.Second) // 每秒统计
-
-				readed := u.readed64.Readed()
-				c <- &UploadStatus{
-					totalSize:       u.readed64.Len(),
-					uploaded:        readed,
-					speedsPerSecond: readed - old,
-					timeElapsed:     time.Since(u.executeTime) / 1e7 * 1e7,
+			case <-ticker.C:
+				n := u.readed64.Readed()
+				status := &UploadStatus{totalSize: u.totalSize, uploaded: n, speedsPerSecond: n - last, timeElapsed: time.Since(u.executeTime)}
+				last = n
+				select {
+				case c <- status:
+				case <-u.finished:
+					return
 				}
 			}
 		}
@@ -77,12 +73,14 @@ func (u *Uploader) GetStatusChan() <-chan Status {
 }
 
 // 使用中的速度状态
-func (muer *MultiUploader) uploadStatusEvent() {
+func (muer *MultiUploader) uploadStatusEvent() func() {
 	if muer.onUploadStatusEvent == nil {
-		return
+		return func() {}
 	}
 
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		ticker := time.NewTicker(3 * time.Second) // 每3秒统计
 		//ticker := time.NewTicker(990 * time.Millisecond) // 每秒统计
 		defer ticker.Stop()
@@ -101,4 +99,5 @@ func (muer *MultiUploader) uploadStatusEvent() {
 			}
 		}
 	}()
+	return func() { <-done }
 }

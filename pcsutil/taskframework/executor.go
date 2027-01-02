@@ -1,7 +1,6 @@
 package taskframework
 
 import (
-	"github.com/GeertJohan/go.incremental"
 	"github.com/oleiade/lane"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/waitgroup"
 	"strconv"
@@ -11,10 +10,10 @@ import (
 
 type (
 	TaskExecutor struct {
-		incr     *incremental.Int // 任务id生成
-		deque    *lane.Deque      // 队列
-		parallel int              // 任务的最大并发量
-		stopped  int32            // 停止标志, 置位后不再派发新任务
+		incr     atomic.Uint64 // 任务id生成
+		deque    *lane.Deque   // 队列
+		parallel int           // 任务的最大并发量
+		stopped  int32         // 停止标志, 置位后不再派发新任务
 
 		// 是否统计失败队列
 		IsFailedDeque bool
@@ -30,13 +29,10 @@ func (te *TaskExecutor) lazyInit() {
 	if te.deque == nil {
 		te.deque = lane.NewDeque()
 	}
-	if te.incr == nil {
-		te.incr = &incremental.Int{}
-	}
 	if te.parallel < 1 {
 		te.parallel = 1
 	}
-	if te.IsFailedDeque {
+	if te.IsFailedDeque && te.failedDeque == nil {
 		te.failedDeque = lane.NewDeque()
 	}
 }
@@ -46,11 +42,11 @@ func (te *TaskExecutor) SetParallel(parallel int) {
 	te.parallel = parallel
 }
 
-//Append 将任务加到任务队列末尾
+// Append 将任务加到任务队列末尾
 func (te *TaskExecutor) Append(unit TaskUnit, maxRetry int) *TaskInfo {
 	te.lazyInit()
 	taskInfo := &TaskInfo{
-		id:       strconv.Itoa(te.incr.Next()),
+		id:       strconv.FormatUint(te.incr.Add(1), 10),
 		maxRetry: maxRetry,
 	}
 	unit.SetTaskInfo(taskInfo)
@@ -61,12 +57,12 @@ func (te *TaskExecutor) Append(unit TaskUnit, maxRetry int) *TaskInfo {
 	return taskInfo
 }
 
-//AppendNoRetry 将任务加到任务队列末尾, 不重试
+// AppendNoRetry 将任务加到任务队列末尾, 不重试
 func (te *TaskExecutor) AppendNoRetry(unit TaskUnit) {
 	te.Append(unit, 0)
 }
 
-//Count 返回任务数量
+// Count 返回任务数量
 func (te *TaskExecutor) Count() int {
 	if te.deque == nil {
 		return 0
@@ -74,7 +70,7 @@ func (te *TaskExecutor) Count() int {
 	return te.deque.Size()
 }
 
-//Execute 执行任务
+// Execute 执行任务
 func (te *TaskExecutor) Execute() {
 	te.lazyInit()
 
@@ -160,26 +156,26 @@ func (te *TaskExecutor) Execute() {
 	}
 }
 
-//FailedDeque 获取失败队列
+// FailedDeque 获取失败队列
 func (te *TaskExecutor) FailedDeque() *lane.Deque {
 	return te.failedDeque
 }
 
-//Stop 停止执行: 不再派发新任务, 已在执行的任务继续运行直至完成
+// Stop 停止执行: 不再派发新任务, 已在执行的任务继续运行直至完成
 func (te *TaskExecutor) Stop() {
 	atomic.StoreInt32(&te.stopped, 1)
 }
 
-//Stopped 返回是否已请求停止
+// Stopped 返回是否已请求停止
 func (te *TaskExecutor) Stopped() bool {
 	return atomic.LoadInt32(&te.stopped) == 1
 }
 
-//Pause 暂停执行
+// Pause 暂停执行
 func (te *TaskExecutor) Pause() {
 
 }
 
-//Resume 恢复执行
+// Resume 恢复执行
 func (te *TaskExecutor) Resume() {
 }

@@ -59,12 +59,26 @@ func NewBufioSplitUnit(readerAt io.ReaderAt, readRange transfer.Range, speedsSta
 	}
 	return &bufioFileBlock{
 		fileBlock: su,
-		bufio:     bufio.NewReaderSize(su, BufioReadSize),
 	}
 }
 
 func (bfb *bufioFileBlock) Read(b []byte) (n int, err error) {
-	return bfb.bufio.Read(b) // 间接调用fileBlock 的Read
+	if bfb.bufio == nil {
+		bfb.bufio = bufio.NewReaderSize(bfb.fileBlock, BufioReadSize)
+	}
+	return bfb.bufio.Read(b)
+}
+
+// Seek discards prefetched bytes when an attempt is retried.
+func (bfb *bufioFileBlock) Seek(offset int64, whence int) (int64, error) {
+	if bfb.bufio != nil && whence == io.SeekCurrent {
+		offset -= int64(bfb.bufio.Buffered())
+	}
+	pos, err := bfb.fileBlock.Seek(offset, whence)
+	if err == nil && bfb.bufio != nil {
+		bfb.bufio.Reset(bfb.fileBlock)
+	}
+	return pos, err
 }
 
 // Read 只允许一个线程读同一个文件
@@ -72,12 +86,12 @@ func (fb *fileBlock) Read(b []byte) (n int, err error) {
 	fb.mu.Lock()
 	defer fb.mu.Unlock()
 
-	left := int(fb.Left())
+	left := fb.Len() - fb.readed
 	if left <= 0 {
 		return 0, io.EOF
 	}
 
-	if len(b) > left {
+	if int64(len(b)) > left {
 		n, err = fb.readerAt.ReadAt(b[:left], fb.readed+fb.readRange.Begin)
 	} else {
 		n, err = fb.readerAt.ReadAt(b, fb.readed+fb.readRange.Begin)
@@ -119,7 +133,7 @@ func (fb *fileBlock) Len() int64 {
 }
 
 func (fb *fileBlock) Left() int64 {
-	return fb.readRange.End - fb.readRange.Begin - fb.readed
+	return fb.Len() - fb.Readed()
 }
 
 func (fb *fileBlock) Range() transfer.Range {
@@ -127,5 +141,7 @@ func (fb *fileBlock) Range() transfer.Range {
 }
 
 func (fb *fileBlock) Readed() int64 {
+	fb.mu.Lock()
+	defer fb.mu.Unlock()
 	return fb.readed
 }

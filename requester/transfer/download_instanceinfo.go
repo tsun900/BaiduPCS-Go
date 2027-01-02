@@ -62,5 +62,8 @@ func (m *DownloadInstanceInfoExport) SetInstanceInfo(eii *DownloadInstanceInfo) 
 			m.RangeGenMode = RangeGenMode_Default
 		}
 	}
-	m.Ranges = eii.Ranges
+	m.Ranges = make(RangeList, len(eii.Ranges))
+	for i, r := range eii.Ranges {
+		m.Ranges[i] = &Range{Begin: r.LoadBegin(), End: r.LoadEnd()}
+	}
 }

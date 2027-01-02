@@ -11,6 +11,7 @@ type (
 	// Speeds 统计速度
 	Speeds struct {
 		count    int64
+		mu       sync.Mutex
 		interval time.Duration // 刷新周期
 		nowTime  time.Time
 		once     sync.Once
@@ -31,6 +32,9 @@ func (sps *Speeds) SetInterval(interval time.Duration) {
 	if interval <= 0 {
 		return
 	}
+	sps.initOnce()
+	sps.mu.Lock()
+	defer sps.mu.Unlock()
 	sps.interval = interval
 }
 
@@ -45,16 +49,18 @@ func (sps *Speeds) Add(count int64) {
 func (sps *Speeds) GetSpeeds() (speeds int64) {
 	sps.initOnce()
 
+	sps.mu.Lock()
+	defer sps.mu.Unlock()
 	since := time.Since(sps.nowTime)
 	if since <= 0 {
 		return 0
 	}
-	speeds = int64(float64(atomic.LoadInt64(&sps.count)) * sps.interval.Seconds() / since.Seconds())
+	count := atomic.LoadInt64(&sps.count)
 
 	// 更新下一轮
 	if since >= sps.interval {
-		atomic.StoreInt64(&sps.count, 0)
+		count = atomic.SwapInt64(&sps.count, 0)
 		sps.nowTime = time.Now()
 	}
-	return
+	return int64(float64(count) * sps.interval.Seconds() / since.Seconds())
 }

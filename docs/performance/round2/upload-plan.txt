@@ -1,0 +1,11 @@
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/requester/uploader
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkUploadPlan-4   	    3765	     74706 ns/op	  173314 B/op	    3073 allocs/op
+BenchmarkUploadPlan-4   	    4546	     72008 ns/op	  173313 B/op	    3073 allocs/op
+BenchmarkUploadPlan-4   	    4164	     70904 ns/op	  173312 B/op	    3073 allocs/op
+BenchmarkUploadPlan-4   	    4322	     71072 ns/op	  173312 B/op	    3073 allocs/op
+BenchmarkUploadPlan-4   	    4226	     68320 ns/op	  173312 B/op	    3073 allocs/op
+PASS
+ok  	github.com/qjfoidnh/BaiduPCS-Go/requester/uploader	1.552s

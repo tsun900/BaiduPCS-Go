@@ -5,7 +5,6 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"fmt"
-	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/cachepool"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/converter"
 	"hash/crc32"
 	"io"
@@ -45,7 +44,6 @@ type (
 		LocalFileMeta
 		bufSize   int
 		sliceSize int
-		buf       []byte
 		file      *os.File // 文件
 	}
 )
@@ -78,6 +76,7 @@ func (lfc *LocalFileChecksum) OpenPath() error {
 
 	info, err := lfc.file.Stat()
 	if err != nil {
+		lfc.Close()
 		return err
 	}
 
@@ -97,35 +96,19 @@ func (lfc *LocalFileChecksum) Close() error {
 		return ErrFileIsNil
 	}
 
-	return lfc.file.Close()
-}
-
-func (lfc *LocalFileChecksum) initBuf() {
-	if lfc.buf == nil {
-		lfc.buf = cachepool.RawMallocByteSlice(lfc.bufSize)
-	}
-}
-
-func (lfc *LocalFileChecksum) writeChecksum(data []byte, wus ...*ChecksumWriteUnit) (err error) {
-	doneCount := 0
-	for _, wu := range wus {
-		_, err := wu.Write(data)
-		switch err {
-		case ErrChecksumWriteStop:
-			doneCount++
-			continue
-		case nil:
-		default:
-			return err
-		}
-	}
-	if doneCount == len(wus) {
-		return ErrChecksumWriteAllStop
-	}
-	return nil
+	err := lfc.file.Close()
+	lfc.file = nil
+	return err
 }
 
 func (lfc *LocalFileChecksum) GetSliceDataContent(offset, length int64) (dataContent []byte, readLength int64, err error) {
+	if lfc.file == nil {
+		return nil, 0, ErrFileIsNil
+	}
+	if offset < 0 || length < 0 {
+		return nil, 0, os.ErrInvalid
+	}
+	length = min(length, max(0, lfc.Length-offset))
 	dataContent = make([]byte, length)
 	ret, err := lfc.file.ReadAt(dataContent, offset)
 	if err != nil && err != io.EOF {
@@ -136,196 +119,122 @@ func (lfc *LocalFileChecksum) GetSliceDataContent(offset, length int64) (dataCon
 	return dataContent, readLength, nil
 }
 
-func (lfc *LocalFileChecksum) repeatRead(wus ...*ChecksumWriteUnit) (err error) {
+// Sum reads the statted span once. ReadAt leaves the upload cursor untouched.
+func (lfc *LocalFileChecksum) Sum(flags int) error {
 	if lfc.file == nil {
 		return ErrFileIsNil
 	}
-
-	lfc.initBuf()
-
-	defer func() {
-		_, err = lfc.file.Seek(0, os.SEEK_SET) // 恢复文件指针
-		if err != nil {
-			return
+	full, prefix, crc := flags&CHECKSUM_MD5 != 0, flags&CHECKSUM_SLICE_MD5 != 0, flags&CHECKSUM_CRC32 != 0
+	if !full && !prefix && !crc {
+		return nil
+	}
+	prefixSize := lfc.sliceSize
+	if prefixSize <= 0 {
+		prefixSize = DefaultBufSize
+	}
+	boundary := min(lfc.Length, int64(prefixSize))
+	end := lfc.Length
+	if !full && !crc {
+		end = boundary
+	}
+	size := lfc.bufSize
+	if size <= 0 || size == DefaultBufSize {
+		size = 128 << 10
+	}
+	buf := make([]byte, min(int64(size), end))
+	h := md5.New()
+	var slice []byte
+	var sum uint32
+	for pos := int64(0); pos < end; {
+		next := min(end, pos+int64(len(buf)))
+		if prefix && pos < boundary {
+			next = min(next, boundary)
 		}
-	}()
-
-	// 读文件
-	var (
-		n int
-	)
-read:
-	for {
-		n, err = lfc.file.Read(lfc.buf)
-		switch err {
-		case io.EOF:
-			err = lfc.writeChecksum(lfc.buf[:n], wus...)
-			break read
-		case nil:
-			err = lfc.writeChecksum(lfc.buf[:n], wus...)
-		default:
-			return
+		data := buf[:next-pos]
+		if _, err := lfc.file.ReadAt(data, pos); err != nil {
+			return err
 		}
-	}
-	switch err {
-	case ErrChecksumWriteAllStop: // 全部结束
-		err = nil
-	}
-	return
-}
-
-func (lfc *LocalFileChecksum) createChecksumWriteUnit(cw ChecksumWriter, isAll, isSlice bool, getSumFunc func(sliceSum interface{}, sum interface{})) (wu *ChecksumWriteUnit, deferFunc func(err error)) {
-	wu = &ChecksumWriteUnit{
-		ChecksumWriter: cw,
-		End:            lfc.LocalFileMeta.Length,
-		OnlySliceSum:   !isAll,
-	}
-
-	if isSlice {
-		wu.SliceEnd = int64(lfc.sliceSize)
-	}
-
-	return wu, func(err error) {
-		if err != nil {
-			return
+		if full || (prefix && pos < boundary) {
+			h.Write(data)
 		}
-		getSumFunc(wu.SliceSum, wu.Sum)
+		if crc {
+			sum = crc32.Update(sum, crc32.IEEETable, data)
+		}
+		if prefix && next == boundary {
+			slice = h.Sum(nil)
+		}
+		pos = next
 	}
-}
-
-// Sum 计算文件摘要值
-func (lfc *LocalFileChecksum) Sum(checkSumFlag int) (err error) {
-	lfc.fix()
-	wus := make([]*ChecksumWriteUnit, 0, 2)
-	if (checkSumFlag & (CHECKSUM_MD5 | CHECKSUM_SLICE_MD5)) != 0 {
-		md5w := md5.New()
-		wu, d := lfc.createChecksumWriteUnit(
-			NewHashChecksumWriter(md5w),
-			(checkSumFlag&CHECKSUM_MD5) != 0,
-			(checkSumFlag&CHECKSUM_SLICE_MD5) != 0,
-			func(sliceSum interface{}, sum interface{}) {
-				if sliceSum != nil {
-					lfc.SliceMD5 = sliceSum.([]byte)
-				}
-				if sum != nil {
-					lfc.MD5 = sum.([]byte)
-				}
-			},
-		)
-
-		wus = append(wus, wu)
-		defer d(err)
+	if full {
+		lfc.MD5 = h.Sum(nil)
 	}
-	if (checkSumFlag & CHECKSUM_CRC32) != 0 {
-		crc32w := crc32.NewIEEE()
-		wu, d := lfc.createChecksumWriteUnit(
-			NewHash32ChecksumWriter(crc32w),
-			true,
-			false,
-			func(sliceSum interface{}, sum interface{}) {
-				if sum != nil {
-					lfc.CRC32 = sum.(uint32)
-				}
-			},
-		)
-
-		wus = append(wus, wu)
-		defer d(err)
+	if prefix {
+		if boundary == 0 {
+			slice = h.Sum(nil)
+		}
+		lfc.SliceMD5 = slice
 	}
-
-	err = lfc.repeatRead(wus...)
-	return
-}
-
-// CalculateChunkedSum 按指定大小分块并行计算MD5
-func (lfc *LocalFileChecksum) CalculateChunkedSum(chunkSize int64) (err error) {
-
-	// 确保分块大小有效
-	if chunkSize <= 0 {
-		return fmt.Errorf("invalid block size: %d", chunkSize)
-	}
-
-	fileSize := lfc.Length
-	if fileSize == 0 {
-		return nil // 空文件
-	}
-
-	// 计算分块数量
-	chunkCount := int((fileSize + chunkSize - 1) / chunkSize)
-
-	// 初始化结果存储, 各 worker 按自己的块索引写入, 无需加锁
-	lfc.BlocksList = make([]string, chunkCount)
-
-	// worker 数: 不超过逻辑核数, 不超过分块数, 上限 16 (控制 4MB×N 的缓冲区内存)
-	workers := runtime.GOMAXPROCS(0)
-	if workers > 16 {
-		workers = 16
-	}
-	if workers > chunkCount {
-		workers = chunkCount
-	}
-
-	var wg sync.WaitGroup
-	errCh := make(chan error, workers)
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func(workerId int) {
-			defer wg.Done()
-
-			buffer := make([]byte, 4*converter.MB) // 每个 worker 独享缓冲区, 不可共享
-			chunkMD5 := md5.New()
-
-			for i := workerId; i < chunkCount; i += workers {
-				offset := int64(i) * chunkSize
-				// 计算当前分块的实际大小（最后一块可能较小）
-				currentChunkSize := chunkSize
-				if offset+chunkSize > fileSize {
-					currentChunkSize = fileSize - offset
-				}
-
-				chunkMD5.Reset()
-				bytesRead := int64(0)
-
-				// 读取当前分块的所有数据
-				for bytesRead < currentChunkSize {
-					readSize := int64(len(buffer))
-					if readSize > currentChunkSize-bytesRead {
-						readSize = currentChunkSize - bytesRead
-					}
-
-					n, rerr := lfc.file.ReadAt(buffer[:readSize], offset+bytesRead)
-					if n > 0 {
-						chunkMD5.Write(buffer[:n])
-						bytesRead += int64(n)
-					}
-					if rerr != nil && rerr != io.EOF {
-						select {
-						case errCh <- rerr:
-						default:
-						}
-						return
-					}
-				}
-
-				lfc.BlocksList[i] = hex.EncodeToString(chunkMD5.Sum(nil))
-			}
-		}(w)
-	}
-	wg.Wait()
-
-	select {
-	case err = <-errCh:
-		return err
-	default:
+	if crc {
+		lfc.CRC32 = sum
 	}
 	return nil
 }
 
-func (lfc *LocalFileChecksum) fix() {
-	if lfc.sliceSize <= 0 {
-		lfc.sliceSize = DefaultBufSize
+// CalculateChunkedSum computes ordered block digests with bounded worker memory.
+func (lfc *LocalFileChecksum) CalculateChunkedSum(chunkSize int64) error {
+	if chunkSize <= 0 {
+		return fmt.Errorf("invalid block size: %d", chunkSize)
 	}
-	if lfc.bufSize < DefaultBufSize {
-		lfc.bufSize = DefaultBufSize
+	if lfc.file == nil {
+		return ErrFileIsNil
 	}
+	if lfc.Length == 0 {
+		lfc.BlocksList = nil
+		return nil
+	}
+	count := 1 + (lfc.Length-1)/chunkSize
+	if int64(int(count)) != count {
+		return os.ErrInvalid
+	}
+	blocks := make([]string, int(count))
+	workers := min(runtime.GOMAXPROCS(0), 16, len(blocks))
+	var wg sync.WaitGroup
+	var firstErr error
+	var once sync.Once
+	done := make(chan struct{})
+	wg.Add(workers)
+	for worker := range workers {
+		go func() {
+			defer wg.Done()
+			buf := make([]byte, min(chunkSize, lfc.Length, 128<<10))
+			h := md5.New()
+			for i := worker; i < len(blocks); i += workers {
+				start := int64(i) * chunkSize
+				end := start + min(chunkSize, lfc.Length-start)
+				h.Reset()
+				for pos := start; pos < end; {
+					select {
+					case <-done:
+						return
+					default:
+					}
+					data := buf[:min(int64(len(buf)), end-pos)]
+					if _, err := lfc.file.ReadAt(data, pos); err != nil {
+						once.Do(func() { firstErr = err; close(done) })
+						return
+					}
+					h.Write(data)
+					pos += int64(len(data))
+				}
+				var digest [md5.Size]byte
+				blocks[i] = hex.EncodeToString(h.Sum(digest[:0]))
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
+	}
+	lfc.BlocksList = blocks
+	return nil
 }

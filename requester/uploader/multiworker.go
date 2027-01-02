@@ -20,16 +20,6 @@ type (
 	workerList []*worker
 )
 
-// CheckSumList 返回所以worker的checksum
-// TODO: 实现sort
-func (werl *workerList) CheckSumList() []string {
-	checksumList := make([]string, 0, len(*werl))
-	for _, wer := range *werl {
-		checksumList = append(checksumList, wer.checksum)
-	}
-	return checksumList
-}
-
 func (werl *workerList) Readed() int64 {
 	var readed int64
 	for _, wer := range *werl {
@@ -43,12 +33,10 @@ func (muer *MultiUploader) upload() (uperr error) {
 	if err != nil {
 		return err
 	}
-	var (
-		uploadDeque = lane.NewDeque()
-	)
+	uploadDeque := lane.NewDeque()
 
 	var (
-		checksumMap = make(map[int]string) // key: wer.id, value: checksum
+		checksumMap = make(map[int]string, len(muer.workers)) // key: wer.id, value: checksum
 		mu          sync.Mutex
 	)
 
@@ -61,82 +49,67 @@ func (muer *MultiUploader) upload() (uperr error) {
 		}
 	}
 
-	for {
+	select {
+	case <-muer.canceled:
+		return context.Canceled
+	default:
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-muer.canceled:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	for uploadDeque.Size() > 0 && !muer.isStopped() && ctx.Err() == nil {
 		wg := waitgroup.NewWaitGroup(muer.config.Parallel)
-		for {
-			if muer.isStopped() { // 优雅停止: 不再派发新分片
-				break
-			}
-
-			e := uploadDeque.Shift()
-			if e == nil { // 任务为空
-				break
-			}
-
-			wer := e.(*worker)
+		for uploadDeque.Size() > 0 && !muer.isStopped() && ctx.Err() == nil {
 			wg.AddDelta()
+			if muer.isStopped() || ctx.Err() != nil {
+				wg.Done()
+				break
+			}
+			wer := uploadDeque.Shift().(*worker)
 			go func() {
 				defer wg.Done()
-
-				var (
-					ctx, cancel = context.WithCancel(context.Background())
-					doneChan    = make(chan struct{})
-					checksum    string
-					terr        error
-				)
-				go func() {
-					checksum, terr = muer.multiUpload.TmpFile(ctx, muer.instanceState.Uploadid, muer.targetPath, wer.id, wer.partOffset, wer.splitUnit)
-					close(doneChan)
-				}()
-				select {
-				case <-muer.canceled:
-					cancel()
-					return
-				case <-doneChan:
-					// continue
+				checksum, err := muer.multiUpload.TmpFile(ctx, muer.instanceState.Uploadid, muer.targetPath, wer.id, wer.partOffset, wer.splitUnit)
+				// Bound buffer retention by the active parallelism, not the number of blocks.
+				if b, ok := wer.splitUnit.(*bufioFileBlock); ok {
+					b.bufio = nil
 				}
-				cancel()
-				if terr != nil {
+				if err != nil {
 					var me *MultiError
-					if errors.As(terr, &me) {
-						if me.Terminated { // 终止
-							muer.closeCanceledOnce.Do(func() { // 只关闭一次
-								close(muer.canceled)
-							})
+					if errors.As(err, &me) && me.Terminated {
+						mu.Lock()
+						if uperr == nil {
 							uperr = me.Err
-							return
 						}
-					}
-
-					uploaderVerbose.Warnf("upload err: %s, id: %d\n", terr, wer.id)
-					if muer.isStopped() { // 优雅停止: 失败的分片不再重试
+						mu.Unlock()
+						muer.Cancel()
+						cancel()
 						return
 					}
+					if ctx.Err() != nil || muer.isStopped() {
+						return
+					}
+					uploaderVerbose.Warnf("upload err: %s, id: %d\n", err, wer.id)
 					wer.splitUnit.Seek(0, os.SEEK_SET)
 					uploadDeque.Append(wer)
 					return
 				}
+				muer.stateMu.Lock()
 				wer.checksum = checksum
-				mu.Lock()
-				checksumMap[wer.id] = checksum // 记录成功任务的 checksum
-				mu.Unlock()
-
-				// 通知更新
-				if muer.updateInstanceStateChan != nil && len(muer.updateInstanceStateChan) < cap(muer.updateInstanceStateChan) {
-					muer.updateInstanceStateChan <- struct{}{}
+				checksumMap[wer.id] = checksum
+				muer.stateMu.Unlock()
+				select {
+				case muer.updateInstanceStateChan <- struct{}{}:
+				default:
 				}
 			}()
 		}
 		wg.Wait()
-
-		if muer.isStopped() { // 优雅停止: 跳出外层循环
-			break
-		}
-
-		// 没有任务了
-		if uploadDeque.Size() == 0 {
-			break
-		}
 	}
 
 	select {

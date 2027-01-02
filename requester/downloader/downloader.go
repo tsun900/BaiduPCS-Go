@@ -4,8 +4,8 @@ package downloader
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil"
-	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/cachepool"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/converter"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/waitgroup"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsverbose"
@@ -36,7 +36,9 @@ type (
 		onCancelEvent         requester.Event    //取消下载事件
 		onDownloadStatusEvent DownloadStatusFunc //状态处理事件
 
+		control           sync.Mutex
 		monitorCancelFunc context.CancelFunc
+		ready             bool
 
 		firstInfo               *DownloadFirstInfo      // 初始信息
 		loadBalancerCompareFunc LoadBalancerCompareFunc // 负载均衡检测函数
@@ -115,9 +117,7 @@ func (der *Downloader) lazyInit() {
 	if der.monitor == nil {
 		der.monitor = NewMonitor()
 	}
-	if der.durlCheckFunc == nil {
-		der.durlCheckFunc = DefaultDURLCheckFunc
-	}
+
 	if der.loadBalancerCompareFunc == nil {
 		der.loadBalancerCompareFunc = DefaultLoadBalancerCompareFunc
 	}
@@ -204,6 +204,7 @@ func DefaultDURLCheckFunc(client *requester.HTTPClient, durl string) (contentLen
 
 func (der *Downloader) checkLoadBalancers() *LoadBalancerResponseList {
 	var (
+		mu                    sync.Mutex
 		loadBalancerResponses = make([]*LoadBalancerResponse, 0, len(der.loadBalansers)+1)
 		handleLoadBalancer    = func(req *http.Request) {
 			if req == nil {
@@ -219,7 +220,9 @@ func (der *Downloader) checkLoadBalancers() *LoadBalancerResponseList {
 				Referer: req.Referer(),
 			}
 
+			mu.Lock()
 			loadBalancerResponses = append(loadBalancerResponses, loadBalancer)
+			mu.Unlock()
 			pcsverbose.Verbosef("DEBUG: load balance task: URL: %s, Referer: %s\n", loadBalancer.URL, loadBalancer.Referer)
 		}
 	)
@@ -230,19 +233,22 @@ func (der *Downloader) checkLoadBalancers() *LoadBalancerResponseList {
 	})
 
 	// 多下载服务器的负载均衡, 在本项目中无意义，因为百度只用单下载服务器
+	if len(der.loadBalansers) == 0 {
+		return NewLoadBalancerResponseList(loadBalancerResponses)
+	}
 	wg := waitgroup.NewWaitGroup(4)
-	privTimeout := der.client.Client.Timeout
-	der.client.SetTimeout(5 * time.Second)
+	probeClient := *der.client
+	probeClient.SetTimeout(5 * time.Second)
 	for _, loadBalanser := range der.loadBalansers { // 这里服务器列表数量为0，所以逻辑实际未生效
 		wg.AddDelta()
 		go func(loadBalanser string) {
 			defer wg.Done()
 
-			subContentLength, subResp, subErr := der.durlCheckFunc(der.client, loadBalanser)
+			subContentLength, subResp, subErr := der.durlCheckFunc(&probeClient, loadBalanser)
 			if subResp != nil {
-				subResp.Body.Close() // 不读Body, 马上关闭连接
+				defer subResp.Body.Close()
 			}
-			if subErr != nil {
+			if subErr != nil || subResp == nil {
 				pcsverbose.Verbosef("DEBUG: loadBalanser Error: %s\n", subErr)
 				return
 			}
@@ -276,7 +282,6 @@ func (der *Downloader) checkLoadBalancers() *LoadBalancerResponseList {
 		}(loadBalanser)
 	}
 	wg.Wait()
-	der.client.SetTimeout(privTimeout)
 
 	loadBalancerResponseList := NewLoadBalancerResponseList(loadBalancerResponses)
 	return loadBalancerResponseList
@@ -284,24 +289,53 @@ func (der *Downloader) checkLoadBalancers() *LoadBalancerResponseList {
 
 // Execute 开始任务
 func (der *Downloader) Execute() error {
+	der.control.Lock()
+	ownClient := der.client == nil
 	der.lazyInit()
+	ctx, cancel := context.WithCancel(context.Background())
+	if der.durlCheckFunc == nil {
+		der.durlCheckFunc = func(c *requester.HTTPClient, url string) (int64, *http.Response, error) {
+			resp, err := c.ReqContext(ctx, http.MethodGet, url, nil, nil)
+			if err != nil {
+				return 0, resp, err
+			}
+			return resp.ContentLength, resp, nil
+		}
+	}
+	der.monitorCancelFunc = cancel
+	der.control.Unlock()
+	defer cancel()
+	if ownClient {
+		defer der.client.CloseIdleConnections()
+	}
 	var (
 		resp *http.Response
 	)
 	if der.firstInfo == nil {
 		// 检测
-		contentLength, resp, err := der.durlCheckFunc(der.client, der.durl)
+		var contentLength int64
+		var err error
+		contentLength, resp, err = der.durlCheckFunc(der.client, der.durl)
+		if resp != nil {
+			defer func() {
+				if resp != nil {
+					resp.Body.Close()
+				}
+			}()
+		}
 		if err != nil {
 			return err
 		}
-
+		if resp == nil {
+			return errors.New("download probe returned no response")
+		}
 		// 检测网络错误
 		switch resp.StatusCode / 100 {
 		case 2: // succeed
 		case 4, 5: // error
 			if der.statusCodeBodyCheckFunc != nil {
 				err = der.statusCodeBodyCheckFunc(resp.Body)
-				resp.Body.Close() // 关闭连接
+
 				if err != nil {
 					return err
 				}
@@ -309,10 +343,8 @@ func (der *Downloader) Execute() error {
 			return errors.New(resp.Status)
 		}
 
-		acceptRanges := resp.Header.Get("Accept-Ranges")
-		if contentLength < 0 {
-			acceptRanges = ""
-		} else {
+		acceptRanges := ""
+		if contentLength > 0 {
 			acceptRanges = DefaultAcceptRanges
 		}
 
@@ -324,7 +356,9 @@ func (der *Downloader) Execute() error {
 			AcceptRanges:  acceptRanges,
 			Referer:       resp.Header.Get("Referer"),
 		}
-		pcsverbose.Verbosef("DEBUG: download task: URL: %s, Referer: %s\n", resp.Request.URL, resp.Request.Referer())
+		if resp.Request != nil {
+			pcsverbose.Verbosef("DEBUG: download task: URL: %s, Referer: %s\n", resp.Request.URL, resp.Request.Referer())
+		}
 	} else {
 		if der.firstInfo.AcceptRanges == "" {
 			der.firstInfo.AcceptRanges = DefaultAcceptRanges
@@ -344,7 +378,18 @@ func (der *Downloader) Execute() error {
 		if err != nil {
 			return err
 		}
-		bii = der.instanceState.Get()
+		defer der.instanceState.Close()
+		bii, err = der.instanceState.load()
+		if err != nil {
+			return fmt.Errorf("read download state %s: %w", der.config.InstanceStatePath, err)
+		}
+		if bii != nil && resp != nil {
+			resp.Body.Close()
+			resp = nil
+		}
+		if bii != nil && (bii.DownloadStatus == nil || bii.DownloadStatus.TotalSize() != der.firstInfo.ContentLength) {
+			return errors.New("resume size differs from response")
+		}
 	}
 
 	var (
@@ -361,7 +406,7 @@ func (der *Downloader) Execute() error {
 	} else {
 		// 新建状态
 		status = transfer.NewDownloadStatus()
-		status.SetTotalSize(der.firstInfo.ContentLength)
+		status.SetTotalSize(max(0, der.firstInfo.ContentLength))
 	}
 
 	// 设置限速
@@ -379,7 +424,7 @@ func (der *Downloader) Execute() error {
 	}
 
 	cacheSize := der.SelectCacheSize(der.config.CacheSize, blockSize) // 实际下载缓存
-	cachepool.SetSyncPoolSize(cacheSize)                              // 调整pool大小
+	fixCacheSize(&cacheSize)
 
 	pcsverbose.Verbosef("DEBUG: download task CREATED: parallel: %d, cache size: %d\n", parallel, cacheSize)
 
@@ -387,13 +432,6 @@ func (der *Downloader) Execute() error {
 
 	var writer Writer
 	if !der.config.IsTest {
-		// 磁盘预分配逻辑, 现在固态硬盘已成主流因此废弃
-		//if fder, ok := der.writer.(Fder); ok {
-		//	err = prealloc.PreAlloc(fder.Fd(), status.TotalSize())
-		//	if err != nil {
-		//		pcsverbose.Verbosef("DEBUG: truncate file error: %s\n", err)
-		//	}
-		//}
 		writer = der.writer // 非测试模式, 赋值writer
 	}
 
@@ -427,6 +465,7 @@ func (der *Downloader) Execute() error {
 		}
 
 		worker := NewWorker(k, loadBalancer.URL, writer)
+		worker.buf = make([]byte, cacheSize)
 		worker.SetClient(der.client)
 		worker.SetWriteMutex(writeMu)
 		worker.SetReferer(loadBalancer.Referer)
@@ -436,6 +475,7 @@ func (der *Downloader) Execute() error {
 		// 断点续传时不使用
 		if k == 0 && !isInstance {
 			worker.firstResp = resp
+			resp = nil
 		}
 
 		worker.SetAcceptRange(der.firstInfo.AcceptRanges)
@@ -448,16 +488,17 @@ func (der *Downloader) Execute() error {
 	// 服务器不支持断点续传, 或者单线程下载, 都不重载worker
 	der.monitor.SetReloadWorker(parallel > 1)
 
-	moniterCtx, moniterCancelFunc := context.WithCancel(context.Background())
-	der.monitorCancelFunc = moniterCancelFunc
-
 	der.monitor.SetInstanceState(der.instanceState)
+	der.control.Lock()
+	der.ready = true
+	der.control.Unlock()
 
 	// 开始执行
 	der.executeTime = time.Now()
 	pcsutil.Trigger(der.onExecuteEvent)
-	der.downloadStatusEvent() // 启动执行状态处理事件
-	der.monitor.Execute(moniterCtx)
+	waitStatus := der.downloadStatusEvent()
+	der.monitor.Execute(ctx)
+	waitStatus()
 
 	// 检查错误
 	err = der.monitor.Err()
@@ -474,13 +515,15 @@ func (der *Downloader) Execute() error {
 }
 
 // downloadStatusEvent 执行状态处理事件
-func (der *Downloader) downloadStatusEvent() {
+func (der *Downloader) downloadStatusEvent() func() {
 	if der.onDownloadStatusEvent == nil {
-		return
+		return func() {}
 	}
 
 	status := der.monitor.Status()
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		ticker := time.NewTicker(1 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -492,11 +535,15 @@ func (der *Downloader) downloadStatusEvent() {
 			}
 		}
 	}()
+	return func() { <-done }
 }
 
 // Pause 暂停
 func (der *Downloader) Pause() {
-	if der.monitor == nil {
+	der.control.Lock()
+	ready := der.ready
+	der.control.Unlock()
+	if !ready {
 		return
 	}
 	pcsutil.Trigger(der.onPauseEvent)
@@ -505,7 +552,10 @@ func (der *Downloader) Pause() {
 
 // Resume 恢复
 func (der *Downloader) Resume() {
-	if der.monitor == nil {
+	der.control.Lock()
+	ready := der.ready
+	der.control.Unlock()
+	if !ready {
 		return
 	}
 	pcsutil.Trigger(der.onResumeEvent)
@@ -514,11 +564,13 @@ func (der *Downloader) Resume() {
 
 // Cancel 取消
 func (der *Downloader) Cancel() {
-	if der.monitor == nil {
-		return
+	der.control.Lock()
+	cancel := der.monitorCancelFunc
+	der.control.Unlock()
+	if cancel != nil {
+		pcsutil.Trigger(der.onCancelEvent)
+		cancel()
 	}
-	pcsutil.Trigger(der.onCancelEvent)
-	pcsutil.Trigger(der.monitorCancelFunc)
 }
 
 // OnExecute 设置开始下载事件

@@ -1,0 +1,154 @@
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkDownload-4   	       1	1003267217 ns/op	   1.05 MB/s	 2618720 B/op	   18830 allocs/op
+BenchmarkPCSProbe-4   	       1	1001196012 ns/op	   1.05 MB/s	 1730000 B/op	     933 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkChecksum/Small-4         	    1948	    160170 ns/op	 1049555 B/op	      20 allocs/op
+BenchmarkChecksum/Prefix-4        	      64	   3954617 ns/op	 1049373 B/op	      12 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32465795 ns/op	 1049508 B/op	      18 allocs/op
+BenchmarkChecksum/Blocks-4        	      27	   9411744 ns/op	16780084 B/op	      40 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/requester/uploader
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkUploadPlan-4   	     100	   4743540 ns/op	67380543 B/op	    5121 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkDownload-4   	       1	1002512481 ns/op	   1.05 MB/s	 2617464 B/op	   18817 allocs/op
+BenchmarkPCSProbe-4   	       1	1002263782 ns/op	   1.05 MB/s	 1554088 B/op	     908 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkChecksum/Small-4         	    1677	    153075 ns/op	 1049558 B/op	      20 allocs/op
+BenchmarkChecksum/Prefix-4        	      64	   4345158 ns/op	 1049353 B/op	      12 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32133673 ns/op	 1049510 B/op	      18 allocs/op
+BenchmarkChecksum/Blocks-4        	      27	  10139251 ns/op	16779753 B/op	      39 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/requester/uploader
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkUploadPlan-4   	     100	   4765751 ns/op	67380545 B/op	    5121 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkDownload-4   	       1	1002722341 ns/op	   1.05 MB/s	 2623928 B/op	   18862 allocs/op
+BenchmarkPCSProbe-4   	       1	1002182151 ns/op	   1.05 MB/s	 1660752 B/op	     921 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkChecksum/Small-4         	    1708	    168780 ns/op	 1049556 B/op	      20 allocs/op
+BenchmarkChecksum/Prefix-4        	      56	   4666675 ns/op	 1049352 B/op	      12 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32940768 ns/op	 1049508 B/op	      18 allocs/op
+BenchmarkChecksum/Blocks-4        	      27	   9878418 ns/op	16779979 B/op	      39 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/requester/uploader
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkUploadPlan-4   	     100	   5184779 ns/op	67380541 B/op	    5121 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkDownload-4   	       1	1003672573 ns/op	   1.04 MB/s	 2654112 B/op	   18827 allocs/op
+BenchmarkPCSProbe-4   	       1	1002072437 ns/op	   1.05 MB/s	 1728200 B/op	     933 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkChecksum/Small-4         	    2041	    159270 ns/op	 1049555 B/op	      20 allocs/op
+BenchmarkChecksum/Prefix-4        	      67	   4238288 ns/op	 1049368 B/op	      12 allocs/op
+BenchmarkChecksum/Full-4          	       8	  33603149 ns/op	 1049508 B/op	      18 allocs/op
+BenchmarkChecksum/Blocks-4        	      27	   9970461 ns/op	16780013 B/op	      39 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/requester/uploader
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkUploadPlan-4   	     100	   4535924 ns/op	67380546 B/op	    5121 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkDownload-4   	       1	1002428911 ns/op	   1.05 MB/s	 2622328 B/op	   18851 allocs/op
+BenchmarkPCSProbe-4   	       1	1002140567 ns/op	   1.05 MB/s	 1663088 B/op	     927 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkChecksum/Small-4         	    1677	    157393 ns/op	 1049555 B/op	      20 allocs/op
+BenchmarkChecksum/Prefix-4        	      70	   4172067 ns/op	 1049368 B/op	      12 allocs/op
+BenchmarkChecksum/Full-4          	       8	  33568474 ns/op	 1049508 B/op	      18 allocs/op
+BenchmarkChecksum/Blocks-4        	      27	   9827226 ns/op	16779984 B/op	      40 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/requester/uploader
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkUploadPlan-4   	     100	   4764804 ns/op	67380545 B/op	    5121 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkDownload-4   	       1	1002991450 ns/op	   1.05 MB/s	 2692160 B/op	   18853 allocs/op
+BenchmarkPCSProbe-4   	       1	1002144889 ns/op	   1.05 MB/s	 1700064 B/op	     942 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkChecksum/Small-4         	    1723	    152633 ns/op	 1049555 B/op	      20 allocs/op
+BenchmarkChecksum/Prefix-4        	      66	   3801175 ns/op	 1049368 B/op	      12 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32545771 ns/op	 1049508 B/op	      18 allocs/op
+BenchmarkChecksum/Blocks-4        	      27	  10269687 ns/op	16780049 B/op	      40 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/requester/uploader
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkUploadPlan-4   	     100	   4885341 ns/op	67380541 B/op	    5121 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkDownload-4   	       1	1002853570 ns/op	   1.05 MB/s	 2594632 B/op	   18830 allocs/op
+BenchmarkPCSProbe-4   	       1	1001636537 ns/op	   1.05 MB/s	 1726568 B/op	     922 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkChecksum/Small-4         	    1672	    178454 ns/op	 1049557 B/op	      20 allocs/op
+BenchmarkChecksum/Prefix-4        	      63	   4067696 ns/op	 1049368 B/op	      12 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32400103 ns/op	 1049510 B/op	      18 allocs/op
+BenchmarkChecksum/Blocks-4        	      28	  10099365 ns/op	16780091 B/op	      40 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/requester/uploader
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkUploadPlan-4   	     100	   4981198 ns/op	67380556 B/op	    5121 allocs/op
+PASS

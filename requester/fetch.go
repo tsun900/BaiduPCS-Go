@@ -2,6 +2,7 @@ package requester
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/rio"
 	"io"
@@ -38,9 +39,15 @@ func Fetch(method string, urlStr string, post interface{}, header map[string]str
 // post (post 数据), header (header 请求头数据), 进行网站访问。
 // 返回值分别为 *http.Response, 错误信息
 func (h *HTTPClient) Req(method string, urlStr string, post interface{}, header map[string]string) (resp *http.Response, err error) {
+	return h.ReqContext(context.Background(), method, urlStr, post, header)
+}
+
+// ReqContext binds both connection setup and response reads to ctx.
+func (h *HTTPClient) ReqContext(ctx context.Context, method, urlStr string, post interface{}, header map[string]string) (*http.Response, error) {
 	h.lazyInit()
 	var (
 		req           *http.Request
+		err           error
 		obody         io.Reader
 		contentLength int64
 		contentType   string
@@ -90,7 +97,7 @@ func (h *HTTPClient) Req(method string, urlStr string, post interface{}, header 
 			contentType = value.ContentType()
 		}
 	}
-	req, err = http.NewRequest(method, urlStr, obody)
+	req, err = http.NewRequestWithContext(ctx, method, urlStr, obody)
 	if err != nil {
 		return nil, err
 	}

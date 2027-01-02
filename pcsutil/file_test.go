@@ -1,17 +1,21 @@
 package pcsutil_test
 
 import (
-	"fmt"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
 func TestWalkDir(t *testing.T) {
-	files, err := pcsutil.WalkDir("/Users/syy/tmp", "")
-	if err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	for file, data := range map[string]string{"keep.TXT": "value", "empty.txt": "", "ignore.bin": "x"} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for _, file := range files {
-		fmt.Println(file)
+	files, err := pcsutil.WalkDir(dir, ".txt")
+	if err != nil || len(files) != 1 || files[0] != filepath.Join(dir, "keep.TXT") {
+		t.Fatal(files, err)
 	}
 }

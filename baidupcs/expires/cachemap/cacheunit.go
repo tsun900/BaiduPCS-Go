@@ -17,14 +17,15 @@ type (
 	}
 
 	cacheUnit struct {
-		unit   sync.Map
-		keyMap sync.Map
+		unit sync.Map
+		mu   sync.Mutex
+		keys map[interface{}]*keyLock
 	}
 )
 
 func (cu *cacheUnit) Delete(key interface{}) {
 	cu.unit.Delete(key)
-	cu.keyMap.Delete(key)
+
 }
 
 func (cu *cacheUnit) Load(key interface{}) (value expires.DataExpires, ok bool) {
@@ -68,26 +69,38 @@ func (cu *cacheUnit) Store(key interface{}, value expires.DataExpires) {
 	cu.unit.Store(key, value)
 }
 
+type keyLock struct {
+	sync.Mutex
+	refs int
+}
+
+// References include queued waiters. Deleting an entry must not replace
+// the lock while another caller is still loading that key.
 func (cu *cacheUnit) LockKey(key interface{}) {
-	muItf, _ := cu.keyMap.LoadOrStore(key, &sync.Mutex{})
-	mu := muItf.(*sync.Mutex)
-	mu.Lock()
+	cu.mu.Lock()
+	if cu.keys == nil {
+		cu.keys = make(map[interface{}]*keyLock)
+	}
+	lock := cu.keys[key]
+	if lock == nil {
+		lock = &keyLock{}
+		cu.keys[key] = lock
+	}
+	lock.refs++
+	cu.mu.Unlock()
+	lock.Lock()
 }
 
 func (cu *cacheUnit) UnlockKey(key interface{}) {
-	// 修复: 只检查已存在的key，避免创建新mutex
-	muItf, exists := cu.keyMap.Load(key)
-	if !exists {
-		return // key不存在说明从未lock过，安全返回
+	cu.mu.Lock()
+	defer cu.mu.Unlock()
+	lock := cu.keys[key]
+	if lock == nil {
+		return
 	}
-	mu := muItf.(*sync.Mutex)
-
-	// 添加panic恢复机制，防止程序崩溃
-	defer func() {
-		if r := recover(); r != nil {
-			// 静默处理unlock错误，避免程序终止
-			return
-		}
-	}()
-	mu.Unlock()
+	lock.Unlock()
+	lock.refs--
+	if lock.refs == 0 {
+		delete(cu.keys, key)
+	}
 }

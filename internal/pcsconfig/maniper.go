@@ -117,8 +117,11 @@ func (c *PCSConfig) CheckBaiduUserExist(baidubase *BaiduBase) bool {
 // SetupUserByBDUSS 设置百度 bduss, ptoken, stoken, cookies 并保存
 func (c *PCSConfig) SetupUserByBDUSS(bduss, ptoken, stoken, cookies string) (baidu *Baidu, err error) {
 	if bduss == "" && cookies != "" {
-		re, _ := regexp.Compile(`BDUSS=(.+?);`)
+		re, _ := regexp.Compile(`(?:^|;\s*)BDUSS=([^;]+)`)
 		sub := re.FindSubmatch([]byte(cookies))
+		if len(sub) < 2 {
+			return nil, ErrBaiduUserNotFound
+		}
 		bduss = string(sub[1])
 	}
 	b, err := NewUserInfoByInput(bduss, c.ForceLogin)

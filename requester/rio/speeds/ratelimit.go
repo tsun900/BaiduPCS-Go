@@ -2,88 +2,83 @@ package speeds
 
 import (
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
-type (
-	RateLimit struct {
-		MaxRate int64
-
-		count           int64
-		interval        time.Duration
-		ticker          *time.Ticker
-		muChan          chan struct{}
-		closeChan       chan struct{}
-		backServiceOnce sync.Once
-	}
-
-	// AddCountFunc func() (count int64)
-)
-
-func NewRateLimit(maxRate int64) *RateLimit {
-	return &RateLimit{
-		MaxRate: maxRate,
-	}
+// RateLimit admits one window's worth of bytes. Stop releases all waiters.
+type RateLimit struct {
+	MaxRate  int64
+	mu       sync.Mutex
+	interval time.Duration
+	count    int64
+	timer    *time.Timer
+	ready    chan struct{}
+	stopped  bool
 }
 
-func (rl *RateLimit) SetInterval(i time.Duration) {
-	if i <= 0 {
-		i = 1 * time.Second
+func NewRateLimit(maxRate int64) *RateLimit { return &RateLimit{MaxRate: maxRate} }
+
+func (rl *RateLimit) SetInterval(interval time.Duration) {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	if interval <= 0 {
+		interval = time.Second
 	}
-	rl.interval = i
-	if rl.ticker != nil {
-		rl.ticker.Stop()
-		rl.ticker = time.NewTicker(i)
+	rl.interval = interval
+	if rl.timer != nil {
+		if rl.timer.Stop() {
+			rl.timer.Reset(interval)
+		}
 	}
 }
 
 func (rl *RateLimit) Stop() {
-	if rl.ticker != nil {
-		rl.ticker.Stop()
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	rl.stopped = true
+	if rl.timer != nil {
+		rl.timer.Stop()
+		rl.timer = nil
 	}
-	if rl.closeChan != nil {
-		close(rl.closeChan)
+	if rl.ready != nil {
+		close(rl.ready)
+		rl.ready = nil
 	}
-	return
 }
 
-func (rl *RateLimit) resetChan() {
-	if rl.muChan != nil {
-		close(rl.muChan)
+func (rl *RateLimit) reset() {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	if rl.stopped {
+		return
 	}
-	rl.muChan = make(chan struct{})
+	rl.timer = nil
+	rl.count = 0
+	close(rl.ready)
+	rl.ready = nil
 }
 
-func (rl *RateLimit) backService() {
-	if rl.interval <= 0 {
-		rl.interval = 1 * time.Second
-	}
-	rl.ticker = time.NewTicker(rl.interval)
-	rl.closeChan = make(chan struct{})
-	rl.resetChan()
-	go func() {
-		for {
-			select {
-			case <-rl.ticker.C:
-				rl.resetChan()
-				atomic.StoreInt64(&rl.count, 0)
-			case <-rl.closeChan:
-				return
-			}
-		}
-	}()
-}
-
-func (rl *RateLimit) Add(count int64) {
-	rl.backServiceOnce.Do(rl.backService)
+func (rl *RateLimit) Add(n int64) {
 	for {
-		if atomic.LoadInt64(&rl.count) >= rl.MaxRate { // 超出最大限额
-			// 阻塞
-			<-rl.muChan
-			continue
+		rl.mu.Lock()
+		if rl.stopped || rl.MaxRate <= 0 || n <= 0 {
+			rl.mu.Unlock()
+			return
 		}
-		atomic.AddInt64(&rl.count, count)
-		break
+		if rl.timer == nil {
+			if rl.interval <= 0 {
+				rl.interval = time.Second
+			}
+			rl.ready = make(chan struct{})
+			rl.timer = time.AfterFunc(rl.interval, rl.reset)
+		}
+		if rl.count < rl.MaxRate {
+			rl.count += n
+			rl.mu.Unlock()
+			return
+		}
+		ready := rl.ready
+		rl.mu.Unlock()
+		<-ready
 	}
 }

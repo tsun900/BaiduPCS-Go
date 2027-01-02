@@ -34,32 +34,32 @@ var (
 	ErrUnknownRangeGenMode = errors.New("Unknown RangeGenMode")
 )
 
-//Len 长度
+// Len 长度
 func (r *Range) Len() int64 {
 	return r.LoadEnd() - r.LoadBegin()
 }
 
-//LoadBegin 读取Begin, 原子操作
+// LoadBegin 读取Begin, 原子操作
 func (r *Range) LoadBegin() int64 {
 	return atomic.LoadInt64(&r.Begin)
 }
 
-//AddBegin 增加Begin, 原子操作
+// AddBegin 增加Begin, 原子操作
 func (r *Range) AddBegin(i int64) (newi int64) {
 	return atomic.AddInt64(&r.Begin, i)
 }
 
-//LoadEnd 读取End, 原子操作
+// LoadEnd 读取End, 原子操作
 func (r *Range) LoadEnd() int64 {
 	return atomic.LoadInt64(&r.End)
 }
 
-//StoreBegin 储存End, 原子操作
+// StoreBegin 储存End, 原子操作
 func (r *Range) StoreBegin(end int64) {
 	atomic.StoreInt64(&r.Begin, end)
 }
 
-//StoreEnd 储存End, 原子操作
+// StoreEnd 储存End, 原子操作
 func (r *Range) StoreEnd(end int64) {
 	atomic.StoreInt64(&r.End, end)
 }
@@ -69,7 +69,7 @@ func (r *Range) ShowDetails() string {
 	return fmt.Sprintf("{%d-%d}", r.LoadBegin(), r.LoadEnd())
 }
 
-//Len 获取所有的Range的剩余长度
+// Len 获取所有的Range的剩余长度
 func (rl *RangeList) Len() int64 {
 	var l int64
 	for _, wrange := range *rl {
@@ -86,7 +86,7 @@ func NewRangeListGenDefault(totalSize, begin int64, count, parallel int) *RangeL
 	return &RangeListGen{
 		total:        totalSize,
 		begin:        begin,
-		parallel:     parallel,
+		parallel:     max(1, parallel),
 		count:        count,
 		rangeGenMode: RangeGenMode_Default,
 	}
@@ -94,6 +94,9 @@ func NewRangeListGenDefault(totalSize, begin int64, count, parallel int) *RangeL
 
 // NewRangeListGenBlockSize 初始化Range生成器, 根据blockSize生成
 func NewRangeListGenBlockSize(totalSize, begin, blockSize int64) *RangeListGen {
+	if blockSize <= 0 {
+		blockSize = DefaultBlockSize
+	}
 	return &RangeListGen{
 		total:        totalSize,
 		begin:        begin,
@@ -108,112 +111,55 @@ func (gen *RangeListGen) RangeGenMode() RangeGenMode {
 }
 
 // RangeCount 返回预计生成的Range数量
-func (gen *RangeListGen) RangeCount() (rangeCount int) {
-	switch gen.rangeGenMode {
-	case RangeGenMode_Default:
-		rangeCount = gen.parallel - gen.count
-		//rangeCount = int(math.Ceil(float64(gen.total) / float64(gen.blockSize)))
-	case RangeGenMode_BlockSize:
-		rangeCount = int((gen.total - gen.begin) / gen.blockSize)
-		if gen.total%gen.blockSize != 0 {
-			rangeCount++
-		}
-	}
-	return
-}
-
-// LoadBegin 返回begin
-func (gen *RangeListGen) LoadBegin() (begin int64) {
+func (gen *RangeListGen) RangeCount() int {
 	gen.mu.Lock()
-	begin = gen.begin
-	gen.mu.Unlock()
-	return
+	defer gen.mu.Unlock()
+	left := gen.total - gen.begin
+	if left <= 0 {
+		return 0
+	}
+	count := 1 + (left-1)/gen.blockSizeLocked()
+	if gen.rangeGenMode == RangeGenMode_Default {
+		count = min(count, int64(max(1, gen.parallel-gen.count)))
+	}
+	return int(count)
 }
 
-// LoadBlockSize 返回blockSize
-func (gen *RangeListGen) LoadBlockSize() (blockSize int64) {
-	switch gen.rangeGenMode {
-	case RangeGenMode_Default:
-		if gen.blockSize <= 0 {
-			gen.blockSize = (gen.total - gen.begin) / int64(gen.parallel)
-			if gen.blockSize < 256 * converter.KB {
-				gen.blockSize = 256 * converter.KB
-			}
-		}
-		blockSize = gen.blockSize
-	case RangeGenMode_BlockSize:
-		blockSize = gen.blockSize
-	}
-	return
+func (gen *RangeListGen) LoadBegin() int64 {
+	gen.mu.Lock()
+	defer gen.mu.Unlock()
+	return gen.begin
 }
 
-// IsDone 是否已分配完成
-func (gen *RangeListGen) IsDone() bool {
-	return gen.begin >= gen.total
+func (gen *RangeListGen) blockSizeLocked() int64 {
+	if gen.blockSize <= 0 {
+		gen.blockSize = max(256*converter.KB, (gen.total-gen.begin)/int64(max(1, gen.parallel)))
+	}
+	return gen.blockSize
 }
 
-// GenRange 生成 Range
-func (gen *RangeListGen) GenRange() (index int, r *Range) {
-	var (
-		end int64
-	)
-	if gen.parallel < 1 {
-		gen.parallel = 1
+func (gen *RangeListGen) LoadBlockSize() int64 {
+	gen.mu.Lock()
+	defer gen.mu.Unlock()
+	return gen.blockSizeLocked()
+}
+
+func (gen *RangeListGen) IsDone() bool { return gen.LoadBegin() >= gen.total }
+
+// GenRange reserves a disjoint half-open interval, including the final remainder.
+func (gen *RangeListGen) GenRange() (int, *Range) {
+	gen.mu.Lock()
+	defer gen.mu.Unlock()
+	if gen.begin >= gen.total {
+		return gen.count, nil
 	}
-	switch gen.rangeGenMode {
-	case RangeGenMode_Default:
-		gen.LoadBlockSize()
-		gen.mu.Lock()
-		defer gen.mu.Unlock()
-
-		if gen.IsDone() {
-			return gen.count, nil
-		}
-
-		gen.count++
-		if gen.count >= gen.parallel {
-			end = gen.total
-		} else {
-			end = gen.begin + gen.blockSize
-		}
-
-		//end = gen.begin + gen.blockSize
-		if end >= gen.total {
-			end = gen.total
-		}
-
-		r = &Range{
-			Begin: gen.begin,
-			End:   end,
-		}
-
-		gen.begin = end
-		index = gen.count - 1
-		return
-	case RangeGenMode_BlockSize:
-		if gen.blockSize <= 0 {
-			gen.blockSize = DefaultBlockSize
-		}
-		gen.mu.Lock()
-		defer gen.mu.Unlock()
-
-		if gen.IsDone() {
-			return gen.count, nil
-		}
-
-		gen.count++
-		end = gen.begin + gen.blockSize
-		if end >= gen.total {
-			end = gen.total
-		}
-		r = &Range{
-			Begin: gen.begin,
-			End:   end,
-		}
-		gen.begin = end
-		index = gen.count - 1
-		return
+	i := gen.count
+	end := gen.begin + min(gen.total-gen.begin, gen.blockSizeLocked())
+	if gen.rangeGenMode == RangeGenMode_Default && i+1 >= gen.parallel {
+		end = gen.total
 	}
-
-	return 0, nil
+	r := &Range{Begin: gen.begin, End: end}
+	gen.begin = end
+	gen.count++
+	return i, r
 }

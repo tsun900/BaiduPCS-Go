@@ -29,6 +29,7 @@ type (
 		onErrorEvent        requester.EventOnError //上传出错事件
 		onUploadStatusEvent UploadStatusFunc       //上传状态事件
 
+		stateMu       sync.RWMutex
 		instanceState *InstanceState
 
 		multiUpload MultiUpload       // 上传体接口
@@ -124,7 +125,10 @@ func (muer *MultiUploader) Execute() {
 	}
 
 	// 分配任务
-	if muer.instanceState != nil && len(muer.instanceState.BlockList) > 0 {
+	if muer.instanceState == nil {
+		muer.instanceState = &InstanceState{}
+	}
+	if len(muer.instanceState.BlockList) > 0 {
 		muer.workers = muer.getWorkerListByInstanceState(muer.instanceState)
 		uploaderVerbose.Infof("upload task CREATED from instance state\n")
 	} else {
@@ -139,12 +143,13 @@ func (muer *MultiUploader) Execute() {
 	muer.executeTime = time.Now()
 	pcsutil.Trigger(muer.onExecuteEvent)
 
-	muer.uploadStatusEvent()
+	waitStatus := muer.uploadStatusEvent()
 
 	err := muer.upload()
 
 	// 完成
-	muer.finished <- struct{}{}
+	close(muer.finished)
+	waitStatus()
 	if err != nil {
 		if err == context.Canceled {
 			if muer.onCancelEvent != nil {
@@ -161,6 +166,8 @@ func (muer *MultiUploader) Execute() {
 
 // InstanceState 返回断点续传信息
 func (muer *MultiUploader) InstanceState() *InstanceState {
+	muer.stateMu.RLock()
+	defer muer.stateMu.RUnlock()
 	blockStates := make([]*BlockState, 0, len(muer.workers))
 	for _, wer := range muer.workers {
 		blockStates = append(blockStates, &BlockState{

@@ -1,0 +1,72 @@
+----
+  BaiduPCS-Go - 百度网盘客户端 for linux/amd64
+
+USAGE:
+  BaiduPCS-Go [global options] command [command options] [arguments...]
+
+VERSION:
+  v4.0.2-dev
+
+DESCRIPTION:
+  BaiduPCS-Go 使用Go语言编写的百度网盘命令行客户端, 为操作百度网盘, 提供实用功能.
+  具体功能, 参见 COMMANDS 列表
+
+  特色:
+    网盘内列出文件和目录, 支持通配符匹配路径;
+    下载网盘内文件, 支持网盘内目录 (文件夹) 下载, 支持多个文件或目录下载, 支持断点续传和高并发高速下载.
+
+  ---------------------------------------------------
+  原作者: iikira
+  上游项目: https://github.com/qjfoidnh/BaiduPCS-Go
+  智能换线版: https://github.com/tsun900/BaiduPCS-Go/releases/latest
+
+AUTHOR:
+  iikira (original author), qjfoidnh (upstream), tsun900 (adaptive routing fork)
+
+COMMANDS:
+    tool        工具箱
+    help, ?, ？  Shows a list of commands or help for one command
+  其他:
+    clear, cls   清空控制台
+    env          显示程序环境变量
+    run          执行系统命令
+    sumfile, sf  获取本地文件的秒传信息(目前秒传功能已失效)
+    update       检测程序更新
+  百度帐号:
+    login       登录百度账号
+    loglist     列出帐号列表
+    logout      退出百度帐号
+    setastoken  设定当前账号的accessToken
+    su          切换百度帐号
+    who         获取当前帐号
+  百度网盘:
+    cd                      切换工作目录
+    cp                      拷贝文件/目录
+    download, d             下载文件/目录
+    export, ep              导出文件/目录
+    locate, lt              获取下载直链
+    ls, l, ll               列出目录
+    match                   测试通配符
+    meta                    获取文件/目录的元信息
+    mkdir                   创建目录
+    mv                      移动/重命名文件/目录
+    offlinedl, clouddl, od  离线下载
+    pwd                     输出工作目录
+    quota                   获取网盘配额
+    recycle                 回收站
+    rm                      删除文件/目录
+    search, s               搜索文件
+    share                   分享文件/目录
+    transfer                转存文件/目录
+    tree, t                 列出目录的树形图
+    upload, u               上传文件/目录
+  配置:
+    config  显示和修改程序配置项
+
+GLOBAL OPTIONS:
+  --verbose      启用调试 [$BAIDUPCS_GO_VERBOSE]
+  --help, -h     show help
+  --version, -v  print the version
+
+COPYRIGHT:
+  (c) 2016-2020 iikira.

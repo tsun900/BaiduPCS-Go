@@ -1,33 +1,29 @@
 package speeds_test
 
 import (
-	"fmt"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/rio/speeds"
+	"sync"
 	"testing"
 	"time"
 )
 
 func TestRateLimit(t *testing.T) {
 	r := speeds.NewRateLimit(100)
-	fmt.Println("adding 101...")
+	r.SetInterval(20 * time.Millisecond)
+	start := time.Now()
 	r.Add(101)
-	fmt.Println("adding 10...")
-	r.Add(10)
-	fmt.Println("adding 11...")
-	r.Add(11)
-	fmt.Println("adding 12...")
-	r.Add(12)
-	fmt.Println("adding 13...")
-	r.Add(13)
-	fmt.Println("adding 22...")
-	r.Add(22)
-	fmt.Println("adding 35...")
-	r.Add(35)
-	fmt.Println("adding 25...")
-	r.Add(25)
-	fmt.Println("adding 11...")
-	r.Add(11)
-
+	r.Add(1)
+	if time.Since(start) < 15*time.Millisecond {
+		t.Fatal("limit bypassed")
+	}
+	r.SetInterval(time.Hour)
+	r.Add(100)
+	var wg sync.WaitGroup
+	for range 64 {
+		wg.Add(1)
+		go func() { defer wg.Done(); r.Add(1) }()
+	}
 	r.Stop()
-	time.Sleep(10e9)
+	r.Stop()
+	wg.Wait()
 }

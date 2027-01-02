@@ -1,45 +1,74 @@
 package checksum_test
 
 import (
-	"fmt"
-	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/checksum"
+	"bytes"
+	"crypto/md5"
+	"encoding/hex"
+	"hash/crc32"
+	"os"
+	"path/filepath"
 	"testing"
-)
 
-var (
-	flagList = []int{
-		checksum.CHECKSUM_MD5 | 000000000000000000000000000 | 00000000000000000000000,
-		000000000000000000000 | checksum.CHECKSUM_SLICE_MD5 | 00000000000000000000000,
-		000000000000000000000 | 000000000000000000000000000 | checksum.CHECKSUM_CRC32,
-		checksum.CHECKSUM_MD5 | checksum.CHECKSUM_SLICE_MD5 | 00000000000000000000000,
-		000000000000000000000 | checksum.CHECKSUM_SLICE_MD5 | checksum.CHECKSUM_CRC32,
-		checksum.CHECKSUM_MD5 | 000000000000000000000000000 | checksum.CHECKSUM_CRC32,
-		checksum.CHECKSUM_MD5 | checksum.CHECKSUM_SLICE_MD5 | checksum.CHECKSUM_CRC32,
-	}
+	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/checksum"
 )
-
-func printFileMeta(meta *checksum.LocalFileMeta) {
-	fmt.Printf("slicemd5: %x, md5: %x, crc32: %x %d\n", meta.SliceMD5, meta.MD5, meta.CRC32, meta.CRC32)
-}
 
 func TestChecksum(t *testing.T) {
-	fmt.Println("--- file.go")
-	for _, flag := range flagList {
-		lf, err := checksum.GetFileSum("file.go", flag)
-		if err != nil {
+	for _, size := range []int{0, 1, 4096, 256<<10 - 1, 256 << 10, 256<<10 + 1, 1<<20 + 19} {
+		data := bytes.Repeat([]byte("abcdefg"), size/7+1)[:size]
+		name := filepath.Join(t.TempDir(), "input")
+		if err := os.WriteFile(name, data, 0600); err != nil {
 			t.Fatal(err)
 		}
-		printFileMeta(&lf.LocalFileMeta)
+		whole, prefix := md5.Sum(data), md5.Sum(data[:min(len(data), 256<<10)])
+		for flags := 1; flags < 8; flags++ {
+			f, err := checksum.GetFileSum(name, flags)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if flags&checksum.CHECKSUM_MD5 != 0 && !bytes.Equal(f.MD5, whole[:]) || flags&checksum.CHECKSUM_SLICE_MD5 != 0 && !bytes.Equal(f.SliceMD5, prefix[:]) || flags&checksum.CHECKSUM_CRC32 != 0 && f.CRC32 != crc32.ChecksumIEEE(data) {
+				t.Fatalf("size=%d flags=%d", size, flags)
+			}
+		}
+		f := checksum.NewLocalFileChecksum(name, 0)
+		if err := f.OpenPath(); err != nil {
+			t.Fatal(err)
+		}
+		const chunk = 131073
+		if err := f.CalculateChunkedSum(chunk); err != nil {
+			t.Fatal(err)
+		}
+		if len(f.BlocksList) != (size+chunk-1)/chunk {
+			t.Fatal("block count")
+		}
+		for i, s := range f.BlocksList {
+			sum := md5.Sum(data[i*chunk : min((i+1)*chunk, size)])
+			if s != hex.EncodeToString(sum[:]) {
+				t.Fatal("block order or digest", i)
+			}
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
+}
 
-	fmt.Println("--- /Users/syy/go/src/github.com/qjfoidnh/BaiduPCS-Go/BaiduPCS-Go")
-	for _, flag := range flagList {
-		lf := checksum.NewLocalFileChecksumWithBufSize("/Users/syy/go/src/github.com/qjfoidnh/BaiduPCS-Go/BaiduPCS-Go", checksum.DefaultBufSize-3, checksum.DefaultBufSize)
-		err := lf.OpenPath()
-		if err != nil {
-			t.Fatal(err)
-		}
-		lf.Sum(flag)
-		printFileMeta(&lf.LocalFileMeta)
+func TestChangedFile(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "input")
+	if err := os.WriteFile(name, make([]byte, 1<<20), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f := checksum.NewLocalFileChecksum(name, 0)
+	if err := f.OpenPath(); err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := os.Truncate(name, 3); err != nil {
+		t.Fatal(err)
+	}
+	if f.Sum(7) == nil || f.CalculateChunkedSum(4096) == nil || f.BlocksList != nil {
+		t.Fatal("truncation not detected")
+	}
+	if f.CalculateChunkedSum(0) == nil {
+		t.Fatal("zero block size")
 	}
 }

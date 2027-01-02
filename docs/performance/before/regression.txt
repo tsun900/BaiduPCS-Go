@@ -1,0 +1,15 @@
+baidupcs/prepare.go:224:17: conversion from int to string yields a string of one rune, not a string of digits
+FAIL	github.com/qjfoidnh/BaiduPCS-Go/baidupcs [build failed]
+requester/downloader/download_test.go:44:27: d.monitor.ShowWorkers undefined (type *Monitor has no field or method ShowWorkers)
+--- FAIL: TestWalkDir (0.00s)
+    file_test.go:12: lstat /Users/syy/tmp: no such file or directory
+FAIL
+FAIL	github.com/qjfoidnh/BaiduPCS-Go/pcsutil	0.003s
+--- file.go
+--- /Users/syy/go/src/github.com/qjfoidnh/BaiduPCS-Go/BaiduPCS-Go
+--- FAIL: TestChecksum (0.00s)
+    checksum_test.go:40: open /Users/syy/go/src/github.com/qjfoidnh/BaiduPCS-Go/BaiduPCS-Go: no such file or directory
+FAIL
+FAIL	github.com/qjfoidnh/BaiduPCS-Go/pcsutil/checksum	0.006s
+FAIL	github.com/qjfoidnh/BaiduPCS-Go/requester/downloader [build failed]
+FAIL

@@ -1,0 +1,25 @@
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkChecksum/Small-4         	    2096	    147774 ns/op	 1049556 B/op	      20 allocs/op
+BenchmarkChecksum/Small-4         	    1968	    147189 ns/op	 1049556 B/op	      20 allocs/op
+BenchmarkChecksum/Small-4         	    1714	    159309 ns/op	 1049555 B/op	      20 allocs/op
+BenchmarkChecksum/Small-4         	    2226	    148030 ns/op	 1049556 B/op	      20 allocs/op
+BenchmarkChecksum/Small-4         	    1789	    164128 ns/op	 1049556 B/op	      20 allocs/op
+BenchmarkChecksum/Prefix-4        	      76	   4050527 ns/op	 1049352 B/op	      12 allocs/op
+BenchmarkChecksum/Prefix-4        	      75	   3441734 ns/op	 1049352 B/op	      12 allocs/op
+BenchmarkChecksum/Prefix-4        	      62	   4062425 ns/op	 1049368 B/op	      12 allocs/op
+BenchmarkChecksum/Prefix-4        	      78	   3403530 ns/op	 1049353 B/op	      12 allocs/op
+BenchmarkChecksum/Prefix-4        	      76	   3942300 ns/op	 1049353 B/op	      12 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32780473 ns/op	 1049508 B/op	      18 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32145028 ns/op	 1049508 B/op	      18 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32603176 ns/op	 1049508 B/op	      18 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32420838 ns/op	 1049508 B/op	      18 allocs/op
+BenchmarkChecksum/Full-4          	       8	  32440873 ns/op	 1049508 B/op	      18 allocs/op
+BenchmarkChecksum/Blocks-4        	      27	  10114638 ns/op	16780226 B/op	      40 allocs/op
+BenchmarkChecksum/Blocks-4        	      28	   9939406 ns/op	16779533 B/op	      39 allocs/op
+BenchmarkChecksum/Blocks-4        	      28	   9554946 ns/op	16779098 B/op	      38 allocs/op
+BenchmarkChecksum/Blocks-4        	      28	  10146403 ns/op	16779046 B/op	      38 allocs/op
+BenchmarkChecksum/Blocks-4        	      28	   9628432 ns/op	16778926 B/op	      38 allocs/op
+PASS

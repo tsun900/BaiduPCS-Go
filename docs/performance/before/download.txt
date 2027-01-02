@@ -1,0 +1,59 @@
+----
+  BaiduPCS-Go download - 下载文件/目录
+
+USAGE:
+  BaiduPCS-Go download <文件/目录路径1> <文件/目录2> <文件/目录3> ...
+
+CATEGORY:
+  百度网盘
+
+DESCRIPTION:
+
+  下载的文件默认保存到, 程序所在目录的 download/ 目录.
+  通过 BaiduPCS-Go config set -savedir <savedir>, 自定义保存的目录.
+  支持多个文件或目录下载.
+  支持下载完成后自动校验文件, 但并不是所有的文件都支持校验!
+  自动跳过下载重名的文件!
+
+  下载模式说明:
+    pcs: 通过百度网盘的 PCS API 下载, locate模式提示user is not authorized可尝试此模式
+    stream: 通过百度网盘的 PCS API, 以流式文件的方式下载, 效果同 pcs
+    locate: 默认的下载模式。从百度网盘 Android 客户端, 获取下载链接的方式来下载
+
+  示例:
+
+  设置保存目录, 保存到 D:\Downloads
+  注意区别反斜杠 "\" 和 斜杠 "/" !!!
+  BaiduPCS-Go config set -savedir D:\\Downloads
+  或者
+  BaiduPCS-Go config set -savedir D:/Downloads
+
+  下载 /我的资源/1.mp4
+  BaiduPCS-Go d /我的资源/1.mp4
+
+  下载 /我的资源 整个目录!!
+  BaiduPCS-Go d /我的资源
+
+  下载网盘内的全部文件!!
+  BaiduPCS-Go d /
+  BaiduPCS-Go d *
+
+
+OPTIONS:
+  --test             测试下载, 此操作不会保存文件到本地
+  --ow               overwrite, 覆盖已存在的文件
+  --status           输出所有线程的工作状态
+  --save             将下载的文件直接保存到当前工作目录
+  --saveto value     将下载的文件直接保存到指定的目录
+  -x                 为文件加上执行权限, (windows系统无效)
+  --mode value       下载模式, 可选值: pcs, stream, locate, 默认为 locate, 相关说明见上面的帮助 (default: "locate")
+  -p value           指定下载线程数 (default: 0)
+  -l value           指定同时进行下载文件的数量 (default: 0)
+  --retry value      下载失败最大重试次数 (default: 3)
+  --nocheck          下载文件完成后不校验文件
+  --mtime            将本地文件的修改时间设置为服务器上的修改时间
+  --smart            自动试用备用线路，持续低于固定阈值或近期稳定速度的 50% 时触发 (locate 默认开启)
+  --no-smart         本次下载关闭智能换线
+  --smart-min value  智能换线的固定低速阈值 (MiB/s) (default: 4)
+  --dindex value     使用备选下载链接中的第几个，默认第一个 (default: 0)
+  --fullpath         以网盘完整路径保存到本地

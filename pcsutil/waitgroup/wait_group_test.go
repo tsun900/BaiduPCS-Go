@@ -1,20 +1,25 @@
 package waitgroup
 
 import (
-	"fmt"
+	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func TestWg(t *testing.T) {
-	wg := NewWaitGroup(2)
-	for i := 0; i < 60; i++ {
-		wg.AddDelta()
-		go func(i int) {
-			fmt.Println(i, wg.Parallel())
-			time.Sleep(1e9)
-			wg.Done()
-		}(i)
+	w := NewWaitGroup(2)
+	var n atomic.Int32
+	for range 600 {
+		w.AddDelta()
+		go func() {
+			defer w.Done()
+			if w.Parallel() > 2 {
+				t.Error("parallel limit exceeded")
+			}
+			n.Add(1)
+		}()
 	}
-	wg.Wait()
+	w.Wait()
+	if n.Load() != 600 {
+		t.Fatal(n.Load())
+	}
 }

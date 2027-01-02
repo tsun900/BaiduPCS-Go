@@ -1,20 +1,21 @@
 package downloader_test
 
 import (
-	"fmt"
-	"github.com/qjfoidnh/BaiduPCS-Go/requester/downloader"
+	"github.com/qjfoidnh/BaiduPCS-Go/requester/transfer"
 	"testing"
 )
 
 func TestRangeListGen(t *testing.T) {
-	gen1 := downloader.NewRangeListGenDefault(1024, 0, 0, 10)
-	gen2 := downloader.NewRangeListGenBlockSize(1024, 0, 53)
-
-	for mode, gen := range []*downloader.RangeListGen{gen1, gen2} {
-		fmt.Printf("[%d] ----\n", mode+1)
-		for i, r := gen.GenRange(); r != nil; i, r = gen.GenRange() {
-			fmt.Printf("%d: %s\n", i, r.ShowDetails())
+	for _, gen := range []*transfer.RangeListGen{transfer.NewRangeListGenDefault(1024, 0, 0, 10), transfer.NewRangeListGenBlockSize(1024, 0, 53)} {
+		var pos int64
+		for _, r := gen.GenRange(); r != nil; _, r = gen.GenRange() {
+			if r.Begin != pos || r.End <= r.Begin || r.End > 1024 {
+				t.Fatal(r)
+			}
+			pos = r.End
 		}
-		fmt.Println()
+		if pos != 1024 || !gen.IsDone() {
+			t.Fatal(pos)
+		}
 	}
 }

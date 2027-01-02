@@ -1,0 +1,12 @@
+goos: linux
+goarch: amd64
+pkg: github.com/qjfoidnh/BaiduPCS-Go/internal/benchmark
+cpu: AMD Ryzen 9 7945HX3D with Radeon Graphics
+BenchmarkPCSProbe-4   	       1	1002882172 ns/op	   1.05 MB/s	 2452304 B/op	   18662 allocs/op
+BenchmarkPCSProbe-4   	       1	1001394287 ns/op	   1.05 MB/s	 1694592 B/op	     922 allocs/op
+BenchmarkPCSProbe-4   	       1	1001817747 ns/op	   1.05 MB/s	 1765032 B/op	     930 allocs/op
+BenchmarkPCSProbe-4   	       1	1001970048 ns/op	   1.05 MB/s	 1727896 B/op	     929 allocs/op
+BenchmarkPCSProbe-4   	       1	1002386058 ns/op	   1.05 MB/s	 1654896 B/op	     919 allocs/op
+BenchmarkPCSProbe-4   	       1	1001768245 ns/op	   1.05 MB/s	 1592368 B/op	     920 allocs/op
+BenchmarkPCSProbe-4   	       1	1002391649 ns/op	   1.05 MB/s	 1690488 B/op	     914 allocs/op
+PASS

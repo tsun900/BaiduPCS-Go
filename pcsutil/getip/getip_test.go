@@ -1,23 +1,31 @@
 package getip
 
 import (
+	"github.com/qjfoidnh/BaiduPCS-Go/requester"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 )
 
+type fixture string
+
+func (f fixture) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(f)))}, nil
+}
+
 func TestGetIP(t *testing.T) {
-	ipAddr, err := IPInfo(false)
-	if err != nil {
-		t.Errorf("err: %s\n", err)
-		return
+	c := requester.NewHTTPClient()
+	c.Transport = fixture("192.0.2.1")
+	if ip, err := IPInfoByClient(c); ip != "192.0.2.1" || err != nil {
+		t.Fatal(ip, err)
 	}
-
-	t.Logf("from ipify: %s\n", ipAddr)
-
-	ipAddr, err = IPInfoFromNetease()
-	if err != nil {
-		t.Errorf("err: %s\n", err)
-		return
+	c.Transport = fixture(`{"result":"2001:db8::1"}`)
+	if ip, err := IPInfoFromNeteaseByClient(c); ip != "2001:db8::1" || err != nil {
+		t.Fatal(ip, err)
 	}
-
-	t.Logf("from netease: %s\n", ipAddr)
+	c.Transport = fixture("bad")
+	if _, err := IPInfoByClient(c); err != ErrParseIP {
+		t.Fatal(err)
+	}
 }

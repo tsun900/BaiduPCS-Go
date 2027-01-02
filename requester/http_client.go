@@ -25,6 +25,7 @@ func NewHTTPClient() *HTTPClient {
 		UserAgent: UserAgent,
 	}
 	h.Client.Jar, _ = cookiejar.New(nil)
+	h.lazyInit()
 	return h
 }
 

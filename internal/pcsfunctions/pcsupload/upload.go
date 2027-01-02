@@ -17,6 +17,8 @@ import (
 
 type (
 	PCSUpload struct {
+		clientOnce sync.Once
+		client     *requester.HTTPClient
 		pcs        *baidupcs.BaiduPCS
 		targetPath string
 	}
@@ -25,18 +27,13 @@ type (
 	}
 )
 
-var (
-    uploadClient     *requester.HTTPClient
-    uploadClientOnce sync.Once
-)
-
-func getUploadClient(jar http.CookieJar) *requester.HTTPClient {
-    uploadClientOnce.Do(func() {
-        uploadClient = pcsconfig.Config.PCSHTTPClient()
-        uploadClient.SetCookiejar(jar)
-        uploadClient.SetTimeout(200 * time.Second)
-    })
-    return uploadClient
+func (pu *PCSUpload) uploadClient(jar http.CookieJar) *requester.HTTPClient {
+	pu.clientOnce.Do(func() {
+		pu.client = pcsconfig.Config.PCSHTTPClient()
+		pu.client.SetCookiejar(jar)
+		pu.client.SetTimeout(200 * time.Second)
+	})
+	return pu.client
 }
 
 var pcsPeriod = 256 // 上传多少个分片更换一次pcsHost
@@ -64,6 +61,7 @@ func (pu *PCSUpload) lazyInit() {
 
 // Precreate 上传前准备, 获取本次上传用的pcs服务器
 func (pu *PCSUpload) Precreate() (originPCSHost string, pcsError pcserror.Error) {
+	pu.pcs.GetClient()
 	originPCSHost = pu.pcs.GetPCSAddr()
 	_, newPCSHost := pu.pcs.GetRandomPCSHost()
 	pu.pcs.SetPCSAddr(newPCSHost)
@@ -77,10 +75,8 @@ func (pu *PCSUpload) TmpFile(ctx context.Context, uploadId, targetPath string, p
 
 	// 每上传一定量分片切换一次动态pcs addr
 	if partSeq%pcsPeriod == pcsPeriod-1 {
-		go func() {
-			_, newPCSHost := pu.pcs.GetRandomPCSHost()
-			pu.pcs.SetPCSAddr(newPCSHost)
-		}()
+		_, newPCSHost := pu.pcs.GetRandomPCSHost()
+		pu.pcs.SetPCSAddr(newPCSHost)
 	}
 
 	checksum, pcsError := pu.pcs.UploadTmpFile(uploadId, targetPath, partSeq, partOffset, func(uploadURL string, jar http.CookieJar) (resp *http.Response, err error) {
@@ -89,33 +85,17 @@ func (pu *PCSUpload) TmpFile(ctx context.Context, uploadId, targetPath string, p
 		mr.AddFormFile("uploadedfile", "", r)
 		mr.CloseMultipart()
 
-		doneChan := make(chan struct{}, 1)
-		go func() {
-			cli := getUploadClient(jar)
-			resp, err = cli.Req(http.MethodPost, uploadURL, mr, nil)
-			doneChan <- struct{}{}
-
-			if resp != nil {
-				// 不可恢复的错误
-				switch resp.StatusCode {
-				case 400, 401, 403, 413: // 4xx通常是由客户端非法操作引发，直接深度重试
-					respErr = &uploader.MultiError{
-						Terminated: true,
-					}
-				}
+		resp, err = pu.uploadClient(jar).ReqContext(ctx, http.MethodPost, uploadURL, mr, nil)
+		if resp != nil {
+			switch resp.StatusCode {
+			case 400, 401, 403, 413:
+				respErr = &uploader.MultiError{Terminated: true}
 			}
-		}()
-		select {
-		case <-ctx.Done(): // 取消
-			// 返回, 让那边关闭连接
-			return resp, ctx.Err()
-		case <-doneChan:
-			// return
 		}
 		return
 	})
 
-	if respErr != nil {
+	if respErr != nil && pcsError != nil {
 		respErr.Err = pcsError
 		return checksum, respErr
 	}

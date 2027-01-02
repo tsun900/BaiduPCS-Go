@@ -3,10 +3,9 @@ package downloader
 import (
 	"errors"
 	"github.com/golang/protobuf/proto"
-	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil/cachepool"
+	"github.com/json-iterator/go"
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsverbose"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/transfer"
-	"github.com/json-iterator/go"
 	"os"
 	"sync"
 )
@@ -31,7 +30,7 @@ const (
 	InstanceStateStorageFormatProto3
 )
 
-//NewInstanceState 初始化InstanceState
+// NewInstanceState 初始化InstanceState
 func NewInstanceState(saveFile *os.File, format InstanceStateStorageFormat) *InstanceState {
 	return &InstanceState{
 		saveFile: saveFile,
@@ -39,72 +38,64 @@ func NewInstanceState(saveFile *os.File, format InstanceStateStorageFormat) *Ins
 	}
 }
 
-func (is *InstanceState) checkSaveFile() bool {
-	return is.saveFile != nil
-}
-
-func (is *InstanceState) getSaveFileContents() []byte {
-	if !is.checkSaveFile() {
-		return nil
-	}
-
-	finfo, err := is.saveFile.Stat()
+// Get keeps the original convenience API. Downloads use load to distinguish an
+// empty checkpoint from a damaged one and leave unreadable progress intact.
+func (is *InstanceState) Get() *transfer.DownloadInstanceInfo {
+	info, err := is.load()
 	if err != nil {
-		panic(err)
+		pcsverbose.Verbosef("read download state: %v", err)
 	}
-
-	size := finfo.Size()
-	if size > 0xffffffff {
-		panic("savePath too large")
-	}
-	intSize := int(size)
-
-	buf := cachepool.RawMallocByteSlice(intSize)
-
-	n, _ := is.saveFile.ReadAt(buf, 0)
-	return buf[:n]
+	return info
 }
 
-//Get 获取断点续传信息
-func (is *InstanceState) Get() (eii *transfer.DownloadInstanceInfo) {
-	if !is.checkSaveFile() {
-		return nil
-	}
-
+func (is *InstanceState) load() (*transfer.DownloadInstanceInfo, error) {
 	is.mu.Lock()
 	defer is.mu.Unlock()
-
-	contents := is.getSaveFileContents()
-	if len(contents) <= 0 {
-		return
+	if is.saveFile == nil {
+		return nil, nil
 	}
-
-	is.ii = &transfer.DownloadInstanceInfoExport{}
-	var err error
-	switch is.format {
-	case InstanceStateStorageFormatProto3:
-		err = proto.Unmarshal(contents, is.ii.(*transfer.DownloadInstanceInfoExport))
-	default:
-		err = jsoniter.Unmarshal(contents, is.ii)
-	}
-
+	stat, err := is.saveFile.Stat()
 	if err != nil {
-		pcsverbose.Verbosef("DEBUG: InstanceInfo unmarshal error: %s\n", err)
-		return
+		return nil, err
 	}
-
-	eii = is.ii.GetInstanceInfo()
-	return
+	if stat.Size() == 0 {
+		return nil, nil
+	}
+	if stat.Size() > 0xffffffff || int64(int(stat.Size())) != stat.Size() {
+		return nil, errors.New("download state too large")
+	}
+	contents := make([]byte, stat.Size())
+	if _, err = is.saveFile.ReadAt(contents, 0); err != nil {
+		return nil, err
+	}
+	state := &transfer.DownloadInstanceInfoExport{}
+	if is.format == InstanceStateStorageFormatProto3 {
+		err = proto.Unmarshal(contents, state)
+	} else {
+		err = jsoniter.Unmarshal(contents, state)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if state.TotalSize < 0 || len(state.Ranges) == 0 || state.GenBegin < 0 || state.GenBegin > state.TotalSize {
+		return nil, errors.New("invalid download state")
+	}
+	for _, r := range state.Ranges {
+		if r == nil || r.Begin < 0 || r.End < r.Begin || r.End > state.TotalSize {
+			return nil, errors.New("invalid download range")
+		}
+	}
+	is.ii = state
+	return state.GetInstanceInfo(), nil
 }
 
-//Put 提交断点续传信息
+// Put 提交断点续传信息
 func (is *InstanceState) Put(eii *transfer.DownloadInstanceInfo) {
-	if !is.checkSaveFile() {
-		return
-	}
-
 	is.mu.Lock()
 	defer is.mu.Unlock()
+	if is.saveFile == nil {
+		return
+	}
 
 	if is.ii == nil {
 		is.ii = &transfer.DownloadInstanceInfoExport{}
@@ -121,7 +112,8 @@ func (is *InstanceState) Put(eii *transfer.DownloadInstanceInfo) {
 		data, err = jsoniter.Marshal(is.ii)
 	}
 	if err != nil {
-		panic(err)
+		pcsverbose.Verbosef("encode download state: %v", err)
+		return
 	}
 
 	err = is.saveFile.Truncate(int64(len(data)))
@@ -135,13 +127,17 @@ func (is *InstanceState) Put(eii *transfer.DownloadInstanceInfo) {
 	}
 }
 
-//Close 关闭
+// Close 关闭
 func (is *InstanceState) Close() error {
-	if !is.checkSaveFile() {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	if is.saveFile == nil {
 		return nil
 	}
 
-	return is.saveFile.Close()
+	err := is.saveFile.Close()
+	is.saveFile = nil
+	return err
 }
 
 func (der *Downloader) initInstanceState(format InstanceStateStorageFormat) (err error) {
@@ -151,7 +147,7 @@ func (der *Downloader) initInstanceState(format InstanceStateStorageFormat) (err
 
 	var saveFile *os.File
 	if !der.config.IsTest && der.config.InstanceStatePath != "" {
-		saveFile, err = os.OpenFile(der.config.InstanceStatePath, os.O_RDWR|os.O_CREATE, 0777)
+		saveFile, err = os.OpenFile(der.config.InstanceStatePath, os.O_RDWR|os.O_CREATE, 0600)
 		if err != nil {
 			return err
 		}

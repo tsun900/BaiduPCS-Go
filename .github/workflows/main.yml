@@ -26,12 +26,12 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: true
-      - name: Test CLI and adaptive downloads
+      - name: Test all packages and check for data races
         run: |
           mkdir -p "$BAIDUPCS_GO_CONFIG_DIR"
-          go test -mod=readonly . ./internal/pcscommand ./internal/pcsfunctions/pcsdownload
-          go test -mod=readonly -race -run '^TestSmart' ./internal/pcsfunctions/pcsdownload
-          go vet -mod=readonly . ./internal/pcsfunctions/pcsdownload
+          go test -mod=readonly -timeout=90s ./...
+          go test -mod=readonly -race -timeout=120s ./...
+          go vet -mod=readonly ./...
       - name: Package Linux, Windows and macOS
         run: |
           version="dev-${GITHUB_SHA:0:12}"

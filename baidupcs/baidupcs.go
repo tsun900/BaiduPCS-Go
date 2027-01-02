@@ -7,6 +7,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"strconv"
+	"sync"
 
 	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs/expires/cachemap"
 	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs/internal/panhome"
@@ -143,6 +144,7 @@ type (
 		client      *requester.HTTPClient // http 客户端
 		accessToken string                // accessToken
 		pcsUA       string
+		addrMu      sync.RWMutex
 		pcsAddr     string
 		panUA       string
 		isSetPanUA  bool
@@ -264,7 +266,7 @@ func (pcs *BaiduPCS) lazyInit() {
 	if pcs.ph == nil {
 		pcs.ph = panhome.NewPanHome(pcs.client)
 	}
-	if !pcs.isSetPanUA {
+	if !pcs.isSetPanUA && pcs.panUA == "" {
 		pcs.panUA = NetdiskUA
 	}
 }
@@ -304,6 +306,8 @@ func (pcs *BaiduPCS) GetBAIDUID() (baiduid string) {
 }
 
 func (pcs *BaiduPCS) GetPCSAddr() string {
+	pcs.addrMu.RLock()
+	defer pcs.addrMu.RUnlock()
 	return pcs.pcsAddr
 }
 
@@ -363,7 +367,9 @@ func (pcs *BaiduPCS) SetPCSUserAgent(ua string) {
 // SetPCSAddr 设置 PCS 服务器地址
 func (pcs *BaiduPCS) SetPCSAddr(addr string) {
 	if addr != "" {
+		pcs.addrMu.Lock()
 		pcs.pcsAddr = addr
+		pcs.addrMu.Unlock()
 	}
 }
 
@@ -375,12 +381,12 @@ func (pcs *BaiduPCS) CopyPCS() *BaiduPCS {
 		client:      pcs.client,
 		accessToken: pcs.accessToken,
 		pcsUA:       pcs.pcsUA,
-		pcsAddr:     pcs.pcsAddr,
+		pcsAddr:     pcs.GetPCSAddr(),
 		panUA:       pcs.panUA,
 		isSetPanUA:  pcs.isSetPanUA,
 		fixPCSAddr:  pcs.fixPCSAddr,
 		ph:          pcs.ph,
-		cacheOpMap:  pcs.cacheOpMap,
+		// Each copy owns its cache. A live sync.Map cannot be copied.
 	}
 }
 
@@ -401,7 +407,7 @@ func (pcs *BaiduPCS) SetStaticPCSAddr(static bool) {
 
 // URL 返回 url
 func (pcs *BaiduPCS) URL() *url.URL {
-	host := pcs.pcsAddr
+	host := pcs.GetPCSAddr()
 	if host == "" {
 		host = PCSBaiduCom
 	}
