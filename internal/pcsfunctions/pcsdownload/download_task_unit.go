@@ -145,10 +145,10 @@ func (dtu *DownloadTaskUnit) download(downloadURL string, client *requester.HTTP
 		defer file.Close()
 	}
 
-	der := downloader.NewDownloader(downloadURL, writer, dtu.Cfg)
+	cfg, check := dtu.downloadPlan()
+	der := downloader.NewDownloader(downloadURL, writer, cfg)
 	der.SetClient(client)
-	der.SetDURLCheckFunc(BaiduPCSURLCheckFunc)
-	//der.SetFileContentLength(dtu.FileInfo.Size)
+	der.SetDURLCheckFunc(check)
 	der.SetStatusCodeBodyCheckFunc(func(respBody io.Reader) error {
 		// 返回的错误可能是pcs的json
 		// 解析错误

@@ -22,7 +22,7 @@ var (
 	ErrBaiduUserNotFound = errors.New("baidu user not found")
 )
 
-//BaiduBase Baidu基
+// BaiduBase Baidu基
 type BaiduBase struct {
 	UID  uint64 `json:"uid"`  // 百度ID对应的uid
 	Name string `json:"name"` // 真实ID
@@ -58,6 +58,7 @@ func (baidu *Baidu) BaiduPCS() *baidupcs.BaiduPCS {
 		pcs = baidupcs.NewPCSWithCookieStr(Config.AppID, baidu.COOKIES)
 	}
 	pcs.SetHTTPS(Config.EnableHTTPS)
+	pcs.SetStaticPCSAddr(Config.FixPCSAddr)
 	pcs.SetPCSUserAgent(Config.PCSUA)
 	pcs.SetPanUserAgent(Config.PanUA)
 	pcs.SetUID(baidu.UID)

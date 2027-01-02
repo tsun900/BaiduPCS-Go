@@ -167,6 +167,9 @@ func (der *Downloader) SelectBlockSizeAndInitRangeGen(single bool, status *trans
 			} else {
 				blockSize = BlockSizeList[3]
 			}
+			if parallel == 1 && der.config.BlockSize > blockSize {
+				blockSize = min(totalSize, der.config.BlockSize)
+			}
 			gen = transfer.NewRangeListGenBlockSize(totalSize, 0, blockSize)
 		default:
 			initErr = transfer.ErrUnknownRangeGenMode

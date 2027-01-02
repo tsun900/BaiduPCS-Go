@@ -222,8 +222,15 @@ func (pcs *BaiduPCS) UploadCreateSuperFile(uploadid, policy string, fileSize int
 	return nil
 }
 
-// GetRandomPCSHost 随机获取一个可用的pcs地址
-func (pcs *BaiduPCS) GetRandomPCSHost() (pcsError pcserror.Error, pcsHost string) {
+// GetRandomPCSHost retains the single-host API for existing callers.
+func (pcs *BaiduPCS) GetRandomPCSHost() (pcserror.Error, string) {
+	err, hosts := pcs.UploadHosts()
+	return err, RandomElement(hosts)
+}
+
+// UploadHosts returns the service's ordered choices. An empty list means
+// callers should use the configured PCS endpoint.
+func (pcs *BaiduPCS) UploadHosts() (pcsError pcserror.Error, hosts []string) {
 	if pcs.fixPCSAddr {
 		return
 	}
@@ -239,20 +246,41 @@ func (pcs *BaiduPCS) GetRandomPCSHost() (pcsError pcserror.Error, pcsHost string
 	if pcsError != nil {
 		return
 	}
-	pcsHostList := make([]string, 0)
-	if len(pcsInfo.Servers) > 0 {
-		for _, server := range pcsInfo.Servers {
-			if strings.Contains(server.ServerAddr, "-") {
-				parsedURL, err := url.Parse(server.ServerAddr)
-				if err != nil {
-					continue
-				}
-				pcsHostList = append(pcsHostList, parsedURL.Hostname())
-			}
+	return nil, pcsInfo.uploadHosts()
+}
+
+func (info *PCSInfo) uploadHosts() []string {
+	seen := make(map[string]bool)
+	var hosts []string
+	add := func(addr string) {
+		if addr == "" {
+			return
 		}
-	} else if len(pcsInfo.Server) > 0 {
-		pcsHostList = pcsInfo.Server
+		if !strings.Contains(addr, "://") {
+			addr = "https://" + addr
+		}
+		u, err := url.Parse(addr)
+		if err != nil || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+			return
+		}
+		host := strings.ToLower(u.Hostname())
+		// The server may advertise the same host over HTTP and HTTPS. Keep
+		// the user's configured scheme and only use a first-party hostname.
+		if seen[host] || !(strings.HasSuffix(host, ".baidupcs.com") || strings.HasSuffix(host, ".baidu.com")) {
+			return
+		}
+		seen[host] = true
+		hosts = append(hosts, host)
 	}
-	pcsHost = RandomElement(pcsHostList)
-	return
+	for _, server := range info.Servers {
+		if server != nil {
+			add(server.ServerAddr)
+		}
+	}
+	if len(hosts) == 0 {
+		for _, addr := range info.Server {
+			add(addr)
+		}
+	}
+	return hosts
 }

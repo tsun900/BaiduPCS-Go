@@ -5,7 +5,9 @@ import (
 	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester/downloader"
+	"github.com/qjfoidnh/BaiduPCS-Go/requester/transfer"
 	"net/http"
+	"os"
 	"strconv"
 )
 
@@ -22,8 +24,49 @@ func IsSkipMd5Checksum(size int64, md5Str string) bool {
 
 // BaiduPCSURLCheckFunc downloader 首次检查下载地址要执行的函数
 func BaiduPCSURLCheckFunc(client *requester.HTTPClient, durl string) (contentLength int64, resp *http.Response, err error) {
+	return requestRange(client, durl, baidupcs.InitRangeSize)
+}
+
+// A fresh, single-worker locate download can consume the whole first range.
+// Keep short probes for resumes, throttled streams and parallel partitions.
+func (dtu *DownloadTaskUnit) downloadPlan() (*downloader.Config, downloader.DURLCheckFunc) {
+	cfg := dtu.Cfg.Copy()
+	if dtu.DownloadMode != DownloadModeLocate || cfg.MaxParallel != 1 || cfg.MaxRate != 0 ||
+		cfg.Mode != transfer.RangeGenMode_BlockSize || dtu.FileInfo == nil || dtu.FileInfo.Size <= baidupcs.InitRangeSize {
+		return cfg, BaiduPCSURLCheckFunc
+	}
+	if !cfg.IsTest && cfg.InstanceStatePath != "" {
+		info, err := os.Stat(cfg.InstanceStatePath)
+		if (err == nil && info.Size() > 0) || (err != nil && !os.IsNotExist(err)) {
+			return cfg, BaiduPCSURLCheckFunc
+		}
+	}
+	// Keep route changes responsive for large downloads.
+	span := min(dtu.FileInfo.Size, int64(16<<20))
+	if dtu.FileInfo.Size > 64<<20 {
+		span = 4 << 20
+	}
+	return cfg, func(client *requester.HTTPClient, link string) (int64, *http.Response, error) {
+		size, resp, err := requestRange(client, link, span)
+		if err != nil {
+			return size, resp, err
+		}
+		switch resp.StatusCode {
+		case http.StatusBadRequest, http.StatusRequestedRangeNotSatisfiable:
+			resp.Body.Close()
+			return BaiduPCSURLCheckFunc(client, link)
+		case http.StatusPartialContent, http.StatusOK:
+			if resp.ContentLength >= span && size == dtu.FileInfo.Size {
+				cfg.BlockSize = span
+			}
+		}
+		return size, resp, nil
+	}
+}
+
+func requestRange(client *requester.HTTPClient, durl string, span int64) (contentLength int64, resp *http.Response, err error) {
 	resp, err = client.Req(http.MethodGet, durl, nil, map[string]string{
-		"Range": "bytes=0-" + strconv.FormatInt(baidupcs.InitRangeSize-1, 10),
+		"Range": "bytes=0-" + strconv.FormatInt(span-1, 10),
 	})
 	if err != nil {
 		if resp != nil {
